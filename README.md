@@ -68,6 +68,16 @@ bash pipeline/run.sh
 Once the pipeline completes, open your browser to:
 👉 **`http://localhost:8000/dashboard`**
 
+### 💻 Running Locally (Windows Native Start)
+If you are running locally on Windows and want to launch the FastAPI server and dashboard quickly without Docker (using your active virtual environment), you can use the built-in automated runners:
+*   **Method A (Double-Click)**: Simply double-click the **`run_local.bat`** file in your file explorer.
+*   **Method B (PowerShell)**: Open your terminal in the workspace and execute:
+    ```powershell
+    .\run_local.ps1
+    ```
+
+Both methods automatically activate the Python virtual environment, boot up the FastAPI Uvicorn server in a separate terminal window, and launch the web dashboard in your default browser.
+
 ---
 
 ## 🏗️ System Architecture
