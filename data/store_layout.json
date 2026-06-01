@@ -1,0 +1,50 @@
+{
+  "store_id": "ST1008",
+  "store_name": "Brigade_Bangalore",
+  "city": "Bangalore",
+  "open_hours": { "open": "12:00", "close": "22:00" },
+  "cameras": [
+    {
+      "camera_id": "CAM_ENTRY_01",
+      "type": "entry_exit",
+      "zones_covered": ["ENTRY_EXIT"],
+      "entry_line_y": 0.5
+    },
+    {
+      "camera_id": "CAM_FLOOR_01",
+      "type": "floor",
+      "zones_covered": ["SKIN", "MAKEUP"],
+      "zone_boundaries": {
+        "SKIN":   { "x1": 0.0, "y1": 0.0, "x2": 0.5, "y2": 1.0 },
+        "MAKEUP": { "x1": 0.5, "y1": 0.0, "x2": 1.0, "y2": 1.0 }
+      }
+    },
+    {
+      "camera_id": "CAM_FLOOR_02",
+      "type": "floor",
+      "zones_covered": ["BATH_AND_BODY", "PERSONAL_CARE"],
+      "zone_boundaries": {
+        "BATH_AND_BODY":  { "x1": 0.0, "y1": 0.0, "x2": 0.5, "y2": 1.0 },
+        "PERSONAL_CARE":  { "x1": 0.5, "y1": 0.0, "x2": 1.0, "y2": 1.0 }
+      }
+    },
+    {
+      "camera_id": "CAM_BILLING_01",
+      "type": "billing",
+      "zones_covered": ["BILLING"]
+    },
+    {
+      "camera_id": "CAM_BILLING_02",
+      "type": "billing_queue",
+      "zones_covered": ["BILLING"]
+    }
+  ],
+  "zones": [
+    { "zone_id": "ENTRY_EXIT",    "sku_zone": null,          "is_billing": false },
+    { "zone_id": "SKIN",          "sku_zone": "MOISTURISER", "is_billing": false },
+    { "zone_id": "MAKEUP",        "sku_zone": "FOUNDATION",  "is_billing": false },
+    { "zone_id": "BATH_AND_BODY", "sku_zone": "BODY_WASH",   "is_billing": false },
+    { "zone_id": "PERSONAL_CARE", "sku_zone": "HAIR_CARE",   "is_billing": false },
+    { "zone_id": "BILLING",       "sku_zone": null,          "is_billing": true  }
+  ]
+}
