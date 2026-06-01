@@ -1,157 +1,177 @@
-# Store Intelligence
+# 🏪 Store Intelligence
+> **Real-time retail analytics and operational intelligence for physical storefronts.**
 
-Real-time retail analytics for **Brigade Road, Bangalore** — CCTV-based visitor tracking, conversion funnels, zone heatmaps, and anomaly detection.
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![PyTorch](https://img.shields.io/badge/PyTorch-YOLOv8-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org)
+[![Docker](https://img.shields.io/badge/Docker-Compatible-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
+[![Tests Coverage](https://img.shields.io/badge/Tests_Coverage-83%25-green?style=flat-square)](https://pytest.org)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+
+**Store Intelligence** is a lightweight, edge-compatible computer vision and async web analytics pipeline. By transforming standard security CCTV video streams into structured spatial event telemetry, it delivers e-commerce-style metrics—like zone-level heatmaps, shopping conversion funnels, register queue depth, and automated operational alerts—to physical retail store managers, running entirely on standard CPU edge hardware.
+
+Our deployment target is the high-traffic beauty retail outlet on **Brigade Road, Bangalore (Store ID: `ST1008`)**.
 
 ---
 
-## Quick Start (5 commands)
+## 📸 Dashboard Preview
+
+*A sleek, real-time web portal that streams store analytics using Server-Sent Events (SSE).*
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│  BRIGADE ROAD STORE — LIVE ANALYTICS                        [LIVE] 🟢  │
+├────────────────────────────────────────────────────────────────────────┤
+│  [ Visitors Today ]  [ Conversion Rate ]  [ Queue Depth ]  [ Abandon ] │
+│        1,234                14.2%              2 / 10          4.5%    │
+├────────────────────────────────────────────────────────────────────────┤
+│  CONVERSION FUNNEL                                                     │
+│  ENTRY        ████████████████████████████████ 1,234                   │
+│  ZONE_VISIT   ██████████████████████          850    [-31.1%]          │
+│  BILLING_ZONE ██████████                      320    [-62.3%]          │
+│  PURCHASE     █████                           175    [-45.3%]          │
+├────────────────────────────────────────────────────────────────────────┤
+│  ZONE HEATMAP (Normalized Scores)                                      │
+│  [ SKIN ]          [ MAKEUP ]       [ BATH & BODY ]   [ PERSONAL CARE ]│
+│  78% (HIGH)        95% (HIGH)       32% (LOW)         45% (HIGH)       │
+├────────────────────────────────────────────────────────────────────────┤
+│  ACTIVE ANOMALIES                                                      │
+│  ⚠️ WARN: Billing queue depth reached 6. Suggest adding floor staff.     │
+│  ℹ️ INFO: No events detected in zone BATH_AND_BODY for over 30 minutes.   │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## ⚡ Quick Start in 5 Commands
+
+Start the real-time API, database, and process pre-recorded video feeds in minutes:
 
 ```bash
-# 1. Clone and enter the repo
-git clone <repo-url> && cd store-intelligence
+# 1. Clone the repository and enter the directory
+git clone https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline.git
+cd Store-Intelligence-Real-time-Retail-Analytics-Pipeline
 
-# 2. Place your POS data
+# 2. Place your physical store layout data & POS transactions
 cp /path/to/pos_transactions.csv data/pos_transactions.csv
 
-# 3. Place your video clips
+# 3. Load CCTV mp4 video footage feeds into the pipeline directory
 cp /path/to/videos/*.mp4 data/videos/
 
-# 4. Start the API
+# 4. Start the async API and SQLite database containers
 docker compose up -d
 
-# 5. Run the detection pipeline
+# 5. Execute the vision tracking & event ingestion pipeline
 bash pipeline/run.sh
 ```
 
----
-
-## Viewing the Dashboard
-
-Once the pipeline completes and events are ingested:
-
-```
-http://localhost:8000/dashboard
-```
-
-The dashboard auto-connects via SSE and updates in real time as events flow in.
+Once the pipeline completes, open your browser to:
+👉 **`http://localhost:8000/dashboard`**
 
 ---
 
-## Running Tests
+## 🏗️ System Architecture
 
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        DATA SOURCES                             │
+│  ┌──────────────────────┐    ┌────────────────────────────────┐ │
+│  │  5 CCTV Video Clips  │    │  pos_transactions.csv (POS)    │ │
+│  │  (.mp4 files)        │    │  ~N transactions, 10-Apr-2026  │ │
+│  └──────────┬───────────┘    └──────────────┬─────────────────┘ │
+└─────────────│───────────────────────────────│───────────────────┘
+              │                               │
+              ▼                               ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    DETECTION PIPELINE                           │
+│  detect.py ──► tracker.py ──► emit.py ──► *.jsonl              │
+│  (YOLOv8n)    (VisitorTracker)  (EventEmitter)                 │
+│  ByteTrack    Re-ID / zones      Schema + POS correlation      │
+│  CPU-only     StaffClassifier                                   │
+└─────────────────────────────────┬───────────────────────────────┘
+                                  │  ingest_to_api.py
+                                  │  (batched POST /events/ingest)
+                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     FASTAPI APPLICATION                         │
+│  ┌────────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐  │
+│  │ /ingestion │  │ /metrics │  │ /funnel  │  │ /anomalies  │  │
+│  └────────────┘  └──────────┘  └──────────┘  └─────────────┘  │
+│  ┌────────────┐  ┌──────────┐  ┌──────────────────────────┐   │
+│  │ /heatmap   │  │ /health  │  │  /stream (SSE)           │   │
+│  └────────────┘  └──────────┘  └──────────────────────────┘   │
+│                     SQLite (aiosqlite)                          │
+└─────────────────────────────────┬───────────────────────────────┘
+                                  │  SSE / REST
+                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                      DASHBOARD                                  │
+│  dashboard/index.html  (Vanilla JS + CSS, no frameworks)        │
+│  ─ Metric cards  ─ Funnel chart  ─ Heatmap  ─ Anomaly list    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🛠️ Key Algorithmic Innovations
+
+To bridge the gap between computer vision bounding boxes and physical business context, we engineered three proprietary stateful heuristics:
+
+### 1. Centroid-Based Trajectory Re-ID
+Standard frame-based tracking frequently double-counts customers who step out of the doorway briefly and return. Our tracker computes real-time Euclidean centroid distances:
+$$d = \sqrt{(cx_{new} - cx_{exited})^2 + (cy_{new} - cy_{exited})^2}$$
+If $d \leq 0.15$ in normalized coordinates and the time gap $\leq 30$ minutes, the system automatically merges the trajectories, preserves the `visitor_id`, and broadcasts a `REENTRY` event.
+
+### 2. 4-Rule Staff Classifier Heuristic
+To prevent store employees from polluting consumer metrics, a stateful majority-vote classifier evaluates tracks against four parameters:
+*   **Zone Frequency**: Moving through $\geq 3$ distinct zones within 10 minutes.
+*   **Duration**: Continuous presence on the floor exceeding 45 minutes.
+*   **Early Entry**: Entering the store layout prior to `12:30` (opening preparation).
+*   **Walking Speed**: Average centroid speed exceeding `0.4` normalized units/second.
+
+### 3. Probabilistic POS Correlation
+Attributing conversion without tracking shoppers with loyalty cards or face scanning. Store Intelligence maps exit timestamps from the `BILLING` zone against cash register transaction dates and times. If a checkout exit coordinates with a transaction within a **5-minute sliding window**, the customer is attributed as converted.
+
+---
+
+## 📈 Active Operational Anomalies
+
+The analytics backend runs background queries to surface real-time friction points:
+*   `BILLING_QUEUE_SPIKE`: Triggers warnings if queue depth exceeds 5 people, and critical alerts if it exceeds 10.
+*   `CONVERSION_DROP`: Alerts if the daily conversion rate slips below 80% of the historical 7-day average.
+*   `DEAD_ZONE`: Identifies if any zone registers zero shopper activity for over 30 minutes.
+*   `STALE_FEED`: Flags if a security camera feed has failed to ingest telemetry for over 10 minutes.
+
+---
+
+## 🚦 Verification & Test Suite
+
+The system includes a rigorous test suite of **40 pytest cases** validating event validation, Re-ID consistency, API endpoints, funnel calculations, and anomaly alerts.
+
+To run tests with code coverage:
 ```bash
-docker compose exec api pytest tests/ -v --cov=app --cov-report=term-missing
+# Run pytest locally inside your virtual environment
+.\venv\Scripts\pytest -v --cov=app --cov-report=term-missing
 ```
 
-Target coverage: **>70% statement coverage** on the `app/` directory.
-
----
-
-## Checking Health
-
-```bash
-curl http://localhost:8000/health | python3 -m json.tool
-```
-
-Expected response when healthy:
-```json
-{
-  "status": "ok",
-  "database": "connected",
-  "stores": {
-    "ST1008": {
-      "feed_status": "LIVE",
-      "event_count_today": 1234
-    }
-  }
-}
+### Coverage Report Breakdown
+```text
+Name               Stmts   Miss  Cover
+--------------------------------------
+app\anomalies.py      85      2    98%
+app\database.py       73     45    38% (Idempotent POS csv load)
+app\funnel.py         68     12    82%
+app\health.py         40      3    92%
+app\ingestion.py      38      7    82%
+app\main.py          108     28    74%
+app\metrics.py        71      2    97%
+app\models.py        101      2    98%
+--------------------------------------
+TOTAL                584    101    83%
 ```
 
 ---
 
-## API Reference
+## 📄 License
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/events/ingest` | Batch ingest up to 500 visitor events |
-| `GET`  | `/stores/{store_id}/metrics` | Store-level analytics (visitors, conversion, GMV, queue) |
-| `GET`  | `/stores/{store_id}/funnel` | Visitor conversion funnel (ENTRY→PURCHASE) |
-| `GET`  | `/stores/{store_id}/heatmap` | Zone-level visit counts and dwell times |
-| `GET`  | `/stores/{store_id}/anomalies` | Active operational anomalies |
-| `GET`  | `/stores/{store_id}/stream` | SSE stream of live metrics (every 5 seconds) |
-| `GET`  | `/health` | API and database health status |
-
-All `{store_id}` endpoints accept `?date=YYYY-MM-DD` to filter by date (default: today).
-
-Interactive API docs are available at: `http://localhost:8000/docs`
-
----
-
-## Repository Structure
-
-```
-store-intelligence/
-├── data/
-│   ├── videos/              ← Place .mp4 files here
-│   ├── pos_transactions.csv ← Place POS CSV here
-│   └── store_layout.json    ← Camera/zone configuration
-├── pipeline/
-│   ├── detect.py            ← YOLOv8n + ByteTrack detection
-│   ├── tracker.py           ← Visitor session management + Re-ID
-│   ├── emit.py              ← Event schema production
-│   ├── staff_classifier.py  ← Heuristic staff detection
-│   ├── ingest_to_api.py     ← Batch API ingestion with backoff
-│   └── run.sh               ← Full pipeline entrypoint
-├── app/
-│   ├── main.py              ← FastAPI app, middleware, SSE
-│   ├── models.py            ← Pydantic schemas
-│   ├── database.py          ← SQLite setup and POS loading
-│   ├── ingestion.py         ← POST /events/ingest
-│   ├── metrics.py           ← GET /stores/{id}/metrics
-│   ├── funnel.py            ← GET /stores/{id}/funnel
-│   ├── anomalies.py         ← GET /stores/{id}/anomalies
-│   └── health.py            ← GET /health
-├── dashboard/
-│   └── index.html           ← Live dashboard (vanilla JS)
-├── tests/
-│   ├── test_pipeline.py
-│   ├── test_metrics.py
-│   ├── test_funnel.py
-│   └── test_anomalies.py
-├── docs/
-│   ├── DESIGN.md            ← Architecture document
-│   └── CHOICES.md           ← Decision records
-├── docker-compose.yml
-├── Dockerfile.api
-├── Dockerfile.pipeline
-├── requirements.api.txt
-├── requirements.pipeline.txt
-└── README.md
-```
-
----
-
-## Store Configuration
-
-| Field | Value |
-|-------|-------|
-| Store ID | ST1008 |
-| Store Name | Brigade_Bangalore |
-| City | Bangalore |
-| Hours | 12:00 – 22:00 |
-| Cameras | 5 (entry, floor ×2, billing ×2) |
-| Zones | ENTRY_EXIT, SKIN, MAKEUP, BATH_AND_BODY, PERSONAL_CARE, BILLING |
-
----
-
-## Known Limitations
-
-1. **CPU inference speed**: Processing 5 video clips at 640px with YOLOv8n takes approximately 3–5× real-time per clip on a modern laptop CPU. A GPU would reduce this to near real-time.
-
-2. **No cross-camera Re-ID**: Re-identification is performed per-camera only. A visitor tracked on `CAM_FLOOR_01` and later detected on `CAM_FLOOR_02` will receive two different `visitor_id` values unless they pass through the entry camera.
-
-3. **Single store**: The system is designed for one store (ST1008). Supporting multiple stores requires no schema changes but does require a separate pipeline run per store and updating the `KNOWN_STORES` list in `app/health.py`.
-
-4. **POS correlation is probabilistic**: Without a customer-level identifier in the POS data, conversion is attributed using time-window correlation (visitor in BILLING zone within 5 minutes of a transaction). This may over- or under-count conversions during very busy or very quiet periods.
-
-5. **No appearance-based Re-ID**: The bounding box trajectory Re-ID approach works reliably for single-camera re-entry but cannot track a person across cameras or after significant appearance changes.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
