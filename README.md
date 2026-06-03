@@ -36,8 +36,8 @@ Our deployment target is the high-traffic beauty retail outlet on **Brigade Road
 │  78% (HIGH)        95% (HIGH)       32% (LOW)         45% (HIGH)       │
 ├────────────────────────────────────────────────────────────────────────┤
 │  ACTIVE ANOMALIES                                                      │
-│  ⚠️ WARN: Billing queue depth reached 6. Suggest adding floor staff.     │
-│  ℹ️ INFO: No events detected in zone BATH_AND_BODY for over 30 minutes.   │
+│  ⚠️ WARN: Billing queue depth reached 6. Suggest adding floor staff.   │
+│  ℹ️ INFO: No events detected in zone BATH_AND_BODY for over 30 minutes.│
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -94,9 +94,9 @@ Both methods automatically activate the Python virtual environment, boot up the 
               ▼                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                    DETECTION PIPELINE                           │
-│  detect.py ──► tracker.py ──► emit.py ──► *.jsonl              │
-│  (YOLOv8n)    (VisitorTracker)  (EventEmitter)                 │
-│  ByteTrack    Re-ID / zones      Schema + POS correlation      │
+│  detect.py ──► tracker.py ──► emit.py ──► *.jsonl               │
+│  (YOLOv8n)    (VisitorTracker)  (EventEmitter)                  │
+│  ByteTrack    Re-ID / zones      Schema + POS correlation       │
 │  CPU-only     StaffClassifier                                   │
 └─────────────────────────────────┬───────────────────────────────┘
                                   │  ingest_to_api.py
@@ -104,12 +104,12 @@ Both methods automatically activate the Python virtual environment, boot up the 
                                   ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                     FASTAPI APPLICATION                         │
-│  ┌────────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐  │
-│  │ /ingestion │  │ /metrics │  │ /funnel  │  │ /anomalies  │  │
-│  └────────────┘  └──────────┘  └──────────┘  └─────────────┘  │
-│  ┌────────────┐  ┌──────────┐  ┌──────────────────────────┐   │
-│  │ /heatmap   │  │ /health  │  │  /stream (SSE)           │   │
-│  └────────────┘  └──────────┘  └──────────────────────────┘   │
+│  ┌────────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐    │
+│  │ /ingestion │  │ /metrics │  │ /funnel  │  │ /anomalies  │    │
+│  └────────────┘  └──────────┘  └──────────┘  └─────────────┘    │
+│  ┌────────────┐  ┌──────────┐  ┌──────────────────────────┐     │
+│  │ /heatmap   │  │ /health  │  │  /stream (SSE)           │     │
+│  └────────────┘  └──────────┘  └──────────────────────────┘     │
 │                     SQLite (aiosqlite)                          │
 └─────────────────────────────────┬───────────────────────────────┘
                                   │  SSE / REST
@@ -117,7 +117,7 @@ Both methods automatically activate the Python virtual environment, boot up the 
 ┌─────────────────────────────────────────────────────────────────┐
 │                      DASHBOARD                                  │
 │  dashboard/index.html  (Vanilla JS + CSS, no frameworks)        │
-│  ─ Metric cards  ─ Funnel chart  ─ Heatmap  ─ Anomaly list    │
+│  ─ Metric cards  ─ Funnel chart  ─ Heatmap  ─ Anomaly list      │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
