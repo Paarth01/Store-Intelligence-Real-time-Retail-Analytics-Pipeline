@@ -65,6 +65,8 @@ docker compose up -d
 bash pipeline/run.sh
 ```
 
+> **Data note:** customer and staff identifiers in the bundled POS sample (`data/pos_transactions.csv`) are pseudonymised (`Customer-NNN`, `CUST-NNNN`, `Staff-NN`, `SP-NN`, `EMP-NN`); no code reads those columns.
+
 Once the pipeline completes, open your browser to:
 👉 **`http://localhost:8000/dashboard`**
 
