@@ -139,8 +139,12 @@ To prevent store employees from polluting consumer metrics, a stateful majority-
 *   **Early Entry**: Entering the store layout prior to `12:30` (opening preparation).
 *   **Walking Speed**: Average centroid speed exceeding `0.4` normalized units/second.
 
-### 3. Probabilistic POS Correlation
-Attributing conversion without tracking shoppers with loyalty cards or face scanning. Store Intelligence maps exit timestamps from the `BILLING` zone against cash register transaction dates and times. If a checkout exit coordinates with a transaction within a **5-minute sliding window**, the customer is attributed as converted.
+### 3. POS-Based Conversion (Prototype Rule)
+POS rows share no identifier with camera tracks, so conversion has to be inferred from timing. The intended design matches each visitor's `BILLING` zone time against POS transaction times within a **5-minute window**. What the code does today:
+*   **`/stores/{id}/metrics`** (`converted_visitors`, `conversion_rate`): every non-staff visitor with a `BILLING` zone event on the requested date is counted as converted, as long as at least one POS transaction exists for that store and date. No per-visitor time matching is done, so this tends to overstate conversion.
+*   **Why**: the sample clips use a default start time of 12:00:00 (the seed DB's events span 12:00:00–12:02:24 on 2026-04-10), while POS order times for that day run from 12:15:05 to 21:39:55. The timestamps don't line up, so a strict 5-minute match finds no conversions.
+*   **`/stores/{id}/funnel`** (`PURCHASE` stage): does apply a 5-minute time-of-day window (a POS `order_time` up to 5 minutes after the visitor's first `BILLING` timestamp). On the bundled seed data it reports 0 purchases while `/metrics` reports 7 converted visitors, for the reason above.
+*   Per-visitor 5-minute matching for `/metrics` is **not implemented**; it needs clip timestamps aligned to real wall-clock time.
 
 ---
 
