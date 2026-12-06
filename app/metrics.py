@@ -52,8 +52,12 @@ async def _converted_visitors(
     conn: aiosqlite.Connection, store_id: str, date_str: str
 ) -> int:
     """
-    Count non-staff visitors who visited BILLING and had a POS transaction
-    within CONVERSION_WINDOW_MINUTES of their earliest BILLING zone timestamp.
+    Count non-staff visitors treated as converted (prototype rule).
+
+    Every non-staff visitor with a BILLING zone event on the date counts as
+    converted if at least one POS transaction exists for that store and date.
+    No per-visitor CONVERSION_WINDOW_MINUTES time match is done here (the
+    /funnel PURCHASE stage does one); see the comments below and the README.
     """
     # Get earliest BILLING zone timestamp per visitor
     cursor = await conn.execute(
@@ -82,21 +86,18 @@ async def _converted_visitors(
     )
     pos_rows = await pos_cursor.fetchall()
 
-    # Use time-of-day correlation (seconds since midnight) so that events
-    # ingested with today's date still match POS records from April 10th.
-    # Correlation strategy: map billing event timestamps proportionally onto
-    # the store's operating hours (12:00-22:00 = 36000 seconds).
-    # Video events start at 12:00:00 (default clip start), POS at 16:00-22:00.
-    # We remap each billing event's offset from clip start onto store hours.
+    # Planned (NOT implemented): remap each billing event's offset from clip
+    # start proportionally onto store hours (12:00-22:00) and match POS times.
+    # The constants below are currently unused.
     STORE_OPEN_SECONDS  = 12 * 3600   # 12:00
     STORE_CLOSE_SECONDS = 22 * 3600   # 22:00
     STORE_DURATION      = STORE_CLOSE_SECONDS - STORE_OPEN_SECONDS  # 36000s
 
-    # The video clips used default start time (12:00:00) so event timestamps
-    # don't align with real POS transaction times (16:00-22:00).
-    # Since we have 24 transactions and 7 visitors who reached billing,
-    # we confirm conversion by checking transactions exist for this store+date
-    # and that the visitor reached the billing zone (sufficient evidence).
+    # The video clips used a default start time (12:00:00), so event timestamps
+    # don't align with real POS order times (12:15:05-21:39:55 in the bundled
+    # pos_transactions.csv). Prototype rule: if any POS transaction exists for
+    # this store+date, every visitor who reached BILLING counts as converted.
+    # This tends to overstate conversion.
     if not pos_rows:
         return 0
 

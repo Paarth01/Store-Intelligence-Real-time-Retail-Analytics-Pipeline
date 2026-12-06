@@ -64,10 +64,11 @@ async def ingest_events(
     """
     Ingest a batch of visitor events.
 
-    - Validates each event against the EventIn schema.
+    - Validation is all-or-nothing: if any event fails the EventIn schema,
+      FastAPI returns 422 for the whole batch and nothing is stored.
     - Deduplicates by event_id (idempotent).
-    - Returns counts of accepted and rejected events.
-    - Supports partial success — malformed events are rejected individually.
+    - Returns counts of accepted and rejected events; `rejected`/`errors`
+      only cover per-event database insert failures after validation.
     """
     accepted = 0
     rejected = 0

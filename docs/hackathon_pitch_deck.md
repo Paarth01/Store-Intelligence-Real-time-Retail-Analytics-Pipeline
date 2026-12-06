@@ -58,7 +58,7 @@ graph TD
 *   **The Cost**: Physical stores lose billions in potential revenue because they cannot optimize their customer journey in real time.
 
 ### 🎙️ Speaking Script
-> "Offline commerce represents over 85% of all retail, yet offline managers are operating blind. They only know what was sold at the cash register. They have absolutely no visibility into the customer journey. They don't know which zones are dead, they don't know when checkout queues are causing shoppers to abandon their purchases, and they can't measure marketing attribution because they can't correlate foot traffic with sales. Offline retail has a data crisis."
+> "A large share of retail still happens in physical stores, yet offline managers are operating blind. They only know what was sold at the cash register. They have absolutely no visibility into the customer journey. They don't know which zones are dead, they don't know when checkout queues are causing shoppers to abandon their purchases, and they can't measure marketing attribution because they can't correlate foot traffic with sales. Offline retail has a data crisis."
 
 ---
 
@@ -124,15 +124,15 @@ graph LR
 *   Three feature blocks styled as floating visual cards, highlighted by neon borders:
     *   **Card 1**: Centroid Trajectory Re-ID.
     *   **Card 2**: 4-Rule Heuristic Staff Classifier.
-    *   **Card 3**: Probabilistic POS Correlation.
+    *   **Card 3**: Time-Window POS Correlation.
 
 ### 📝 Slide Content
 *   **Centroid-Based Trajectory Re-ID**:
     Resolves visitor identities across brief exits (e.g. stepping out to make a phone call) using Euclidean distance thresholds ($\leq 0.15$ normalized coordinates) within a 30-minute window. Prevents unique visitor inflation.
 *   **4-Rule Staff Classifier Heuristic**:
     Cleanses data by excluding store staff through a majority-vote classifier (evaluating zone frequency, continuous presence $>45$ min, early entry, and walking speed).
-*   **Probabilistic POS Correlation**:
-    Determines shopper conversion rate by correlating billing zone exits with POS transaction timestamps within a tight 5-minute sliding window—solving attribution without customer tracking cards.
+*   **Time-Window POS Correlation**:
+    Estimates purchases by matching each visitor's first billing-zone timestamp to POS transaction times within a 5-minute window—no loyalty cards or customer IDs needed. Today this drives the funnel's `PURCHASE` stage; the `/metrics` conversion rate still uses a simpler date-level prototype rule. Accuracy has not been measured yet.
 
 ### 🎙️ Speaking Script
 > "A standard object detection model is not enough for real retail analytics. We built three core algorithmic innovations to make this business-viable:
@@ -141,7 +141,7 @@ graph LR
 > 
 > Second, our Staff Classifier filters out store employees. Since employees walk the floor for hours and visit multiple zones without buying, tracking them would completely ruin our metrics.
 > 
-> Third, since standard POS systems don't have customer tracking IDs, we built a probabilistic time-window matching algorithm to correlate cash register receipts with billing queue exits, giving us highly accurate conversion rates."
+> Third, since the POS data shares no ID with our camera tracks, we match cash register receipt times to the moment a shopper reaches the billing zone, within a 5-minute window. Today that powers the funnel's purchase stage; the headline conversion rate still uses a simpler prototype rule, and we haven't measured accuracy yet."
 
 ---
 
@@ -200,21 +200,21 @@ graph LR
 *Translating technical features into raw business dollars.*
 
 ### 🎨 Visual Layout
-*   Three clean data metrics callouts in giant text:
-    *   **+14%** (Label: *Average Conversion Boost*).
-    *   **-35%** (Label: *Queue Wait Times Reduction*).
-    *   **3x** (Label: *A/B Testing Speed for Layouts*).
+*   Three clean callouts in giant text (no figures: impact has not been measured yet):
+    *   **Conversion** (Label: *Expected impact: higher conversion, to be measured in a pilot*).
+    *   **Queue Wait** (Label: *Expected impact: shorter checkout queues, to be measured in a pilot*).
+    *   **Layout Tests** (Label: *Expected impact: faster layout A/B testing, to be measured in a pilot*).
 
 ### 📝 Slide Content
-*   **Optimize Staff Deployment**: Automatically detect billing queue spikes and direct floor staff to registers, reducing checkout abandonment by up to **35%**.
+*   **Optimize Staff Deployment**: Automatically detect billing queue spikes and direct floor staff to registers. Expected impact: lower checkout abandonment, to be measured in a pilot.
 *   **Data-Driven Visual Merchandising**: Re-arrange low-performing aisles by identifying "dead zones" through live heatmaps.
-*   **Attribution & A/B Testing**: Run marketing campaigns in specific store zones and measure exact conversion uplifts by correlating footfall with POS transaction changes.
-*   **Fast ROI**: Zero hardware upgrade costs—monetizes existing security systems to immediately drive a **10% to 15%** revenue increase.
+*   **Attribution & A/B Testing**: Run marketing campaigns in specific store zones and estimate conversion uplift by comparing footfall with POS transaction changes.
+*   **Fast ROI**: Zero hardware upgrade costs—monetizes existing security systems. Expected impact: a revenue increase, to be measured in a pilot.
 
 ### 🎙️ Speaking Script
 > "How does this translate to business value? 
 > 
-> By alerting managers to queue spikes, we help them open registers before shoppers get frustrated, reducing checkout abandonment by 35%. 
+> By alerting managers to queue spikes, we help them open registers before shoppers get frustrated, which we expect to reduce checkout abandonment; a pilot would measure by how much. 
 > 
 > By revealing dead zones, we enable data-driven visual merchandising, allowing managers to A/B test layout changes just like an e-commerce website. 
 > 

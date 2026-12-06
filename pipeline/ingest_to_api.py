@@ -2,15 +2,20 @@
 Ingest pipeline events into the Store Intelligence API.
 
 Reads a JSONL file and POSTs events in batches to the /events/ingest endpoint.
-Handles 429 and 503 responses with exponential backoff.
+Handles 429 and 503 responses with exponential backoff. A batch the API
+rejects (e.g. 422 because one event is invalid) is logged, counted as
+rejected, and skipped; ingestion continues with the next batch.
 
 Usage:
     python3 pipeline/ingest_to_api.py --events data/events/all_events.jsonl
+
+The API base URL is read from the API_BASE env var (default http://localhost:8000).
 """
 
 import argparse
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,7 +29,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
-API_BASE = "http://localhost:8000"
+API_BASE = os.environ.get("API_BASE", "http://localhost:8000").rstrip("/")
 INGEST_URL = f"{API_BASE}/events/ingest"
 BATCH_SIZE = 100
 MAX_RETRIES = 5
@@ -48,7 +53,8 @@ def _post_batch(client: httpx.Client, batch: List[dict], attempt: int = 0) -> di
         Parsed JSON response dict.
 
     Raises:
-        RuntimeError: If all retries are exhausted.
+        RuntimeError: If the request fails, retries are exhausted, or the API
+            returns any other error status (e.g. 422 for an invalid event).
     """
     payload = {"events": batch}
     try:
@@ -70,7 +76,10 @@ def _post_batch(client: httpx.Client, batch: List[dict], attempt: int = 0) -> di
         time.sleep(backoff)
         return _post_batch(client, batch, attempt + 1)
 
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"HTTP {response.status_code}: {response.text}") from exc
     return response.json()
 
 
