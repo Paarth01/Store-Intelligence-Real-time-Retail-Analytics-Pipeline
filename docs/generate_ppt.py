@@ -336,9 +336,9 @@ def create_presentation(output_path):
     biz_tf.word_wrap = True
 
     roi = [
-        ("Staff Deployment Optimization (-35% Queue Wait)", "Anomalies alert managers to register queue spikes in real time. Managers can direct floor staff to registers, reducing checkout abandonments by up to 35%."),
-        ("Data-Driven Merchandising (+14% Conversion)", "Visualizes floor dead zones and customer dwell counts. Merchandisers can A/B test layout effectiveness and shelf positioning similarly to e-commerce websites."),
-        ("Direct Marketing Attribution (3x Speed)", "Allows managers to run campaigns in specific zones and measure precise conversion uplifts by correlating foot traffic increase with transaction spikes."),
+        ("Staff Deployment Optimization", "Anomalies alert managers to register queue spikes in real time. Managers can direct floor staff to registers. Expected impact: fewer checkout abandonments, to be measured in a pilot."),
+        ("Data-Driven Merchandising", "Visualizes floor dead zones and customer dwell counts. Merchandisers can A/B test layout effectiveness and shelf positioning similarly to e-commerce websites."),
+        ("Direct Marketing Attribution", "Allows managers to run campaigns in specific zones and measure precise conversion uplifts by correlating foot traffic increase with transaction spikes."),
         ("Immediate ROI with Zero Upgrade Cost", "Monetizes existing CCTV investments. Runs on commodity edge systems, removing expensive cloud bandwidth or costly hardware setup fees.")
     ]
 

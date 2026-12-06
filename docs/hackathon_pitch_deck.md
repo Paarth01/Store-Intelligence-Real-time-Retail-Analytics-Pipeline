@@ -200,21 +200,21 @@ graph LR
 *Translating technical features into raw business dollars.*
 
 ### 🎨 Visual Layout
-*   Three clean data metrics callouts in giant text:
-    *   **+14%** (Label: *Average Conversion Boost*).
-    *   **-35%** (Label: *Queue Wait Times Reduction*).
-    *   **3x** (Label: *A/B Testing Speed for Layouts*).
+*   Three clean callouts in giant text (no figures: impact has not been measured yet):
+    *   **Conversion** (Label: *Expected impact: higher conversion, to be measured in a pilot*).
+    *   **Queue Wait** (Label: *Expected impact: shorter checkout queues, to be measured in a pilot*).
+    *   **Layout Tests** (Label: *Expected impact: faster layout A/B testing, to be measured in a pilot*).
 
 ### 📝 Slide Content
-*   **Optimize Staff Deployment**: Automatically detect billing queue spikes and direct floor staff to registers, reducing checkout abandonment by up to **35%**.
+*   **Optimize Staff Deployment**: Automatically detect billing queue spikes and direct floor staff to registers. Expected impact: lower checkout abandonment, to be measured in a pilot.
 *   **Data-Driven Visual Merchandising**: Re-arrange low-performing aisles by identifying "dead zones" through live heatmaps.
 *   **Attribution & A/B Testing**: Run marketing campaigns in specific store zones and measure exact conversion uplifts by correlating footfall with POS transaction changes.
-*   **Fast ROI**: Zero hardware upgrade costs—monetizes existing security systems to immediately drive a **10% to 15%** revenue increase.
+*   **Fast ROI**: Zero hardware upgrade costs—monetizes existing security systems. Expected impact: a revenue increase, to be measured in a pilot.
 
 ### 🎙️ Speaking Script
 > "How does this translate to business value? 
 > 
-> By alerting managers to queue spikes, we help them open registers before shoppers get frustrated, reducing checkout abandonment by 35%. 
+> By alerting managers to queue spikes, we help them open registers before shoppers get frustrated, which we expect to reduce checkout abandonment; a pilot would measure by how much. 
 > 
 > By revealing dead zones, we enable data-driven visual merchandising, allowing managers to A/B test layout changes just like an e-commerce website. 
 > 
