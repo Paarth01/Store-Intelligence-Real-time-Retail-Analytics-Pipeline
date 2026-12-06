@@ -134,8 +134,8 @@ def test_ingest_invalid_uuid(tmp_path):
     assert resp.status_code == 422
 
 
-def test_ingest_partial_success(tmp_path):
-    """Mix of valid and invalid events → partial acceptance."""
+def test_ingest_rejects_whole_batch_on_invalid_event(tmp_path):
+    """Mix of valid and invalid events → whole batch rejected with 422."""
     client = _fresh_client(str(tmp_path / "test.db"))
     good = _ev()
     bad = _ev()
