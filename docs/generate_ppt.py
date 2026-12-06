@@ -235,7 +235,7 @@ def create_presentation(output_path):
     innovations = [
         ("Centroid Trajectory Re-ID", "Shoppers frequently step out of the doorway (to take a phone call, etc.) and return. Our tracker evaluates last-exit centroids. If Euclidean distance is <= 0.15 within a 30-minute window, the visitor's existing ID is preserved. Avoids visitor count inflation."),
         ("4-Rule Heuristic Staff Classifier", "Store staff walk the floor for hours and visit multiple zones without converting. Our majority-vote classifier filters out employees using 4 parameters: zone frequency, continuous presence > 45 minutes, early entry, and walking speed."),
-        ("Probabilistic POS Correlation", "Since standard POS registers don't have facial tracking IDs, Store Intelligence correlates checkout exit timestamps from the Billing zone with POS transaction receipts within a 5-minute sliding window, yielding highly accurate conversion metrics.")
+        ("Time-Window POS Correlation", "POS receipts share no ID with camera tracks, so Store Intelligence matches each visitor's first Billing-zone timestamp to POS transaction times within a 5-minute window. Today this drives the funnel's Purchase stage; the headline conversion rate uses a simpler date-level prototype rule. Accuracy not yet measured.")
     ]
 
     first = True
@@ -338,7 +338,7 @@ def create_presentation(output_path):
     roi = [
         ("Staff Deployment Optimization", "Anomalies alert managers to register queue spikes in real time. Managers can direct floor staff to registers. Expected impact: fewer checkout abandonments, to be measured in a pilot."),
         ("Data-Driven Merchandising", "Visualizes floor dead zones and customer dwell counts. Merchandisers can A/B test layout effectiveness and shelf positioning similarly to e-commerce websites."),
-        ("Direct Marketing Attribution", "Allows managers to run campaigns in specific zones and measure precise conversion uplifts by correlating foot traffic increase with transaction spikes."),
+        ("Direct Marketing Attribution", "Allows managers to run campaigns in specific zones and estimate conversion uplift by comparing foot traffic changes with transaction changes."),
         ("Immediate ROI with Zero Upgrade Cost", "Monetizes existing CCTV investments. Runs on commodity edge systems, removing expensive cloud bandwidth or costly hardware setup fees.")
     ]
 

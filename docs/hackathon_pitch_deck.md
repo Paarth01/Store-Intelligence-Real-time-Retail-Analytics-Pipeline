@@ -124,15 +124,15 @@ graph LR
 *   Three feature blocks styled as floating visual cards, highlighted by neon borders:
     *   **Card 1**: Centroid Trajectory Re-ID.
     *   **Card 2**: 4-Rule Heuristic Staff Classifier.
-    *   **Card 3**: Probabilistic POS Correlation.
+    *   **Card 3**: Time-Window POS Correlation.
 
 ### 📝 Slide Content
 *   **Centroid-Based Trajectory Re-ID**:
     Resolves visitor identities across brief exits (e.g. stepping out to make a phone call) using Euclidean distance thresholds ($\leq 0.15$ normalized coordinates) within a 30-minute window. Prevents unique visitor inflation.
 *   **4-Rule Staff Classifier Heuristic**:
     Cleanses data by excluding store staff through a majority-vote classifier (evaluating zone frequency, continuous presence $>45$ min, early entry, and walking speed).
-*   **Probabilistic POS Correlation**:
-    Determines shopper conversion rate by correlating billing zone exits with POS transaction timestamps within a tight 5-minute sliding window—solving attribution without customer tracking cards.
+*   **Time-Window POS Correlation**:
+    Estimates purchases by matching each visitor's first billing-zone timestamp to POS transaction times within a 5-minute window—no loyalty cards or customer IDs needed. Today this drives the funnel's `PURCHASE` stage; the `/metrics` conversion rate still uses a simpler date-level prototype rule. Accuracy has not been measured yet.
 
 ### 🎙️ Speaking Script
 > "A standard object detection model is not enough for real retail analytics. We built three core algorithmic innovations to make this business-viable:
@@ -141,7 +141,7 @@ graph LR
 > 
 > Second, our Staff Classifier filters out store employees. Since employees walk the floor for hours and visit multiple zones without buying, tracking them would completely ruin our metrics.
 > 
-> Third, since standard POS systems don't have customer tracking IDs, we built a probabilistic time-window matching algorithm to correlate cash register receipts with billing queue exits, giving us highly accurate conversion rates."
+> Third, since the POS data shares no ID with our camera tracks, we match cash register receipt times to the moment a shopper reaches the billing zone, within a 5-minute window. Today that powers the funnel's purchase stage; the headline conversion rate still uses a simpler prototype rule, and we haven't measured accuracy yet."
 
 ---
 
@@ -208,7 +208,7 @@ graph LR
 ### 📝 Slide Content
 *   **Optimize Staff Deployment**: Automatically detect billing queue spikes and direct floor staff to registers. Expected impact: lower checkout abandonment, to be measured in a pilot.
 *   **Data-Driven Visual Merchandising**: Re-arrange low-performing aisles by identifying "dead zones" through live heatmaps.
-*   **Attribution & A/B Testing**: Run marketing campaigns in specific store zones and measure exact conversion uplifts by correlating footfall with POS transaction changes.
+*   **Attribution & A/B Testing**: Run marketing campaigns in specific store zones and estimate conversion uplift by comparing footfall with POS transaction changes.
 *   **Fast ROI**: Zero hardware upgrade costs—monetizes existing security systems. Expected impact: a revenue increase, to be measured in a pilot.
 
 ### 🎙️ Speaking Script
