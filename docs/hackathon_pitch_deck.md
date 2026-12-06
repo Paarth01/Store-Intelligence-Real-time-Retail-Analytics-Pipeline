@@ -58,7 +58,7 @@ graph TD
 *   **The Cost**: Physical stores lose billions in potential revenue because they cannot optimize their customer journey in real time.
 
 ### 🎙️ Speaking Script
-> "Offline commerce represents over 85% of all retail, yet offline managers are operating blind. They only know what was sold at the cash register. They have absolutely no visibility into the customer journey. They don't know which zones are dead, they don't know when checkout queues are causing shoppers to abandon their purchases, and they can't measure marketing attribution because they can't correlate foot traffic with sales. Offline retail has a data crisis."
+> "A large share of retail still happens in physical stores, yet offline managers are operating blind. They only know what was sold at the cash register. They have absolutely no visibility into the customer journey. They don't know which zones are dead, they don't know when checkout queues are causing shoppers to abandon their purchases, and they can't measure marketing attribution because they can't correlate foot traffic with sales. Offline retail has a data crisis."
 
 ---
 
