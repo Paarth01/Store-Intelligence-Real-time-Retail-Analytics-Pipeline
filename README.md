@@ -18,6 +18,8 @@ Our deployment target is the high-traffic beauty retail outlet on **Brigade Road
 
 *A sleek, real-time web portal that streams store analytics using Server-Sent Events (SSE).*
 
+> **Illustrative mock-up:** the numbers below are placeholder values, not output from the bundled seed data or any real store.
+
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │  BRIGADE ROAD STORE — LIVE ANALYTICS                        [LIVE] 🟢  │
