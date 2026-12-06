@@ -4,6 +4,8 @@
 
 set -e
 
+API_BASE="${API_BASE:-http://localhost:8000}"
+
 echo "=== Store Intelligence Pipeline ==="
 echo "Starting at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -47,9 +49,9 @@ echo "Waiting for API to be ready..."
 # Wait up to 30s for the API to be healthy
 MAX_WAIT=30
 WAITED=0
-until curl -sf http://localhost:8000/health > /dev/null 2>&1; do
+until curl -sf "$API_BASE/health" > /dev/null 2>&1; do
   if [ $WAITED -ge $MAX_WAIT ]; then
-    echo "ERROR: API not ready after ${MAX_WAIT}s. Is docker compose up?"
+    echo "ERROR: API not ready at $API_BASE after ${MAX_WAIT}s. Is docker compose up?"
     exit 1
   fi
   sleep 2

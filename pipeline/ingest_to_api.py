@@ -6,11 +6,14 @@ Handles 429 and 503 responses with exponential backoff.
 
 Usage:
     python3 pipeline/ingest_to_api.py --events data/events/all_events.jsonl
+
+The API base URL is read from the API_BASE env var (default http://localhost:8000).
 """
 
 import argparse
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,7 +27,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
-API_BASE = "http://localhost:8000"
+API_BASE = os.environ.get("API_BASE", "http://localhost:8000").rstrip("/")
 INGEST_URL = f"{API_BASE}/events/ingest"
 BATCH_SIZE = 100
 MAX_RETRIES = 5
