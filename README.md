@@ -22,7 +22,7 @@ The system has two decoupled halves. An **offline CV pipeline** runs person dete
 ## Key features
 
 - **Detection + tracking:** YOLOv8n person detection with ByteTrack IDs, every 3rd frame at 640 px width, CPU only ([`pipeline/detect.py`](pipeline/detect.py)).
-- **Event model:** 8 event types, validated by Pydantic. Each carries the detection `confidence` and a per-visitor `session_seq` ([`app/models.py`](app/models.py)).
+- **Event model:** 8 event types, validated by Pydantic. Each carries a `confidence` and a per-visitor `session_seq` ([`app/models.py`](app/models.py)). `confidence` is the detection confidence reduced for likely staff, except on `EXIT`, where it is the staff-vote fraction ([`pipeline/detect.py`](pipeline/detect.py)).
 - **Re-entry detection:** a new track whose centroid is within 0.15 (normalized) of a visitor who exited less than 30 minutes ago reuses that `visitor_id` and emits `REENTRY` ([`pipeline/tracker.py`](pipeline/tracker.py)).
 - **Staff filter:** four heuristics: 3+ zones in 10 minutes, more than 45 minutes on the floor, first seen before 12:30, fast movement. The zone rule alone is decisive; otherwise 3 of 4 must agree ([`pipeline/staff_classifier.py`](pipeline/staff_classifier.py)).
 - **Idempotent ingestion:** up to 500 events per request, de-duplicated by `event_id`. The client sends batches of 100 and retries 429/503 with exponential backoff ([`app/ingestion.py`](app/ingestion.py), [`pipeline/ingest_to_api.py`](pipeline/ingest_to_api.py)).
@@ -72,11 +72,11 @@ Each clip is processed by its own tracker. Clips sorted by name map to the five 
 | Endpoint | Returns | Date used |
 |---|---|---|
 | `POST /events/ingest` | Accepted / rejected counts | — |
-| `GET /stores/{id}/metrics?date=` | Visitors, conversion, dwell per zone, queue depth, abandonment, GMV, transactions | `date` param (default: today) |
+| `GET /stores/{id}/metrics?date=` | Visitors, conversion, dwell per zone, queue depth, abandonment, GMV, transactions | `date` param (default: today), except queue depth: last 5 min of wall clock |
 | `GET /stores/{id}/funnel?date=` | ENTRY → ZONE_VISIT → BILLING_ZONE → PURCHASE with drop-off % | `date` param (default: today) |
 | `GET /stores/{id}/heatmap` | Per-zone visitors, average dwell, 0–100 score, LOW/HIGH confidence (< 20 / ≥ 20 visitors) | Server's current date |
 | `GET /stores/{id}/anomalies` | Active anomalies with severity and suggested action | Wall clock |
-| `GET /stores/{id}/stream` | SSE every 5 s: visitors today, max queue depth | Server's current date |
+| `GET /stores/{id}/stream` | SSE every 5 s: visitors today, max queue depth | Server's current date (queue depth: all time) |
 | `GET /health` | DB status; per-store `LIVE` / `STALE` / `NO_DATA` | Wall clock |
 | `GET /dashboard`, `/docs` | Dashboard HTML, interactive OpenAPI docs | — |
 
@@ -87,7 +87,8 @@ Each clip is processed by its own tracker. Clips sorted by name map to the five 
 ```bash
 git clone https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline.git
 cd Store-Intelligence-Real-time-Retail-Analytics-Pipeline
-cp data/store_intelligence_seed.db data/store_intelligence.db   # sample events
+# Copy the sample events, unless a database already exists
+[ -f data/store_intelligence.db ] || cp data/store_intelligence_seed.db data/store_intelligence.db
 
 # Option A: Docker
 docker compose up -d --build
@@ -100,7 +101,7 @@ uvicorn app.main:app --reload
 
 Open <http://localhost:8000/dashboard> and <http://localhost:8000/docs>. On Windows, `run_local.bat` or `run_local.ps1` starts uvicorn from `.\venv` and opens the dashboard.
 
-The `cp` step matters. `docker-compose.yml` bind-mounts `./data` over the image's data directory, which hides the seed copy baked in by `Dockerfile.api`. Without the `cp`, the API starts with an empty events table.
+The copy step matters. `docker-compose.yml` bind-mounts `./data` over the image's data directory, which hides the seed copy baked in by `Dockerfile.api`. Without it, the API starts with an empty events table. To reset to the sample data, stop the API and run `cp data/store_intelligence_seed.db data/store_intelligence.db`. This deletes every event you have ingested.
 
 ### What the sample data shows
 
@@ -110,7 +111,8 @@ The seed DB holds 279 events from 4 cameras between 12:00:00 and 12:02:24 on 202
 |---|---|
 | `curl "localhost:8000/stores/ST1008/metrics?date=2026-04-10"` | 11 unique visitors, 7 converted (prototype rule, see below), 24 transactions |
 | `curl "localhost:8000/stores/ST1008/funnel?date=2026-04-10"` | ENTRY 11 → ZONE_VISIT 20 → BILLING_ZONE 7 → PURCHASE 0 |
-| `/heatmap`, `/stream` | Zeros, because they only look at the server's current date |
+| `/heatmap` | Zeros, because it only looks at the server's current date |
+| `/stream` | 0 visitors (current date only), but queue depth 7, because the queue query has no date filter |
 
 ### Run the CV pipeline on your own footage
 
@@ -173,7 +175,7 @@ Dockerfile.api, Dockerfile.pipeline, docker-compose.yml, render.yaml
 | SQLite instead of PostgreSQL | One store, one writer, zero setup; the DB is a file | Single writer; no path to multi-store concurrency without migrating |
 | Compute on read instead of pre-aggregation | Simple; every metric is always consistent with the raw events | Each dashboard refresh runs every query again |
 | SSE instead of WebSockets | One-way updates; the browser `EventSource` reconnects automatically | Server-to-client only |
-| Keep every detection ≥ 0.4 with its confidence | The API consumer chooses its own threshold; no silent gaps | Noisier raw event log |
+| Emit events only on state changes (entry, re-entry, zone change, dwell interval, exit), from detections ≥ 0.4 | A compact event log of transitions, not per-frame detections | Per-frame detections aren't kept, so a consumer can't re-threshold them later |
 
 ## Limitations & future work
 
