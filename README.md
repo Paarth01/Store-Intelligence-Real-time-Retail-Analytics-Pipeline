@@ -1,195 +1,211 @@
-# 🏪 Store Intelligence
-> **Real-time retail analytics and operational intelligence for physical storefronts.**
+# Store Intelligence
 
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![PyTorch](https://img.shields.io/badge/PyTorch-YOLOv8-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org)
-[![Docker](https://img.shields.io/badge/Docker-Compatible-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
-[![Tests Coverage](https://img.shields.io/badge/Tests_Coverage-83%25-green?style=flat-square)](https://pytest.org)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+> Turns store CCTV clips into visitor events (YOLOv8n + ByteTrack) and serves footfall, funnel and queue analytics.
 
-**Store Intelligence** is a lightweight, edge-compatible computer vision and async web analytics pipeline. By transforming standard security CCTV video streams into structured spatial event telemetry, it delivers e-commerce-style metrics—like zone-level heatmaps, shopping conversion funnels, register queue depth, and automated operational alerts—to physical retail store managers, running entirely on standard CPU edge hardware.
+![Python](https://img.shields.io/badge/python-3.11-0ea5e9)
+![FastAPI](https://img.shields.io/badge/FastAPI-SSE-0ea5e9)
+![YOLOv8n](https://img.shields.io/badge/YOLOv8n-ByteTrack-0ea5e9)
+![SQLite](https://img.shields.io/badge/SQLite-aiosqlite-0ea5e9)
 
-Our deployment target is the high-traffic beauty retail outlet on **Brigade Road, Bangalore (Store ID: `ST1008`)**.
+Built for the Purplle Tech Challenge 2026 under a 48-hour deadline ([`docs/CHOICES.md`](docs/CHOICES.md)). The bundled store layout and POS sample describe one beauty-retail store, `ST1008`.
 
----
+<!-- TODO: add screenshot of the dashboard running on the seed data at docs/dashboard.png -->
 
-## 📸 Dashboard Preview
+## Problem
 
-*A sleek, real-time web portal that streams store analytics using Server-Sent Events (SSE).*
+Online stores know how many visitors browsed, reached checkout and bought. Physical stores mostly don't. The CCTV cameras record video, not events, and the POS records sales with no link to who walked in. Questions like "which zone gets traffic", "how long is the billing queue" and "how many people left without buying" go unanswered.
 
-> **Illustrative mock-up:** the numbers below are placeholder values, not output from the bundled seed data or any real store.
+## Solution
 
+The system has two decoupled halves. An **offline CV pipeline** runs person detection and tracking on each camera's footage and writes a typed event log: entries, exits, re-entries, zone visits and dwell, billing-queue join and abandon. A **FastAPI service** ingests those events in idempotent batches and computes store metrics on read. Because no identifier links a camera track to a POS row, conversion is inferred by matching billing-zone time against POS transaction time.
+
+## Key features
+
+- **Detection + tracking:** YOLOv8n person detection with ByteTrack IDs, every 3rd frame at 640 px width, CPU only ([`pipeline/detect.py`](pipeline/detect.py)).
+- **Event model:** 8 event types, validated by Pydantic. Each carries a `confidence` and a per-visitor `session_seq` ([`app/models.py`](app/models.py)). `confidence` is the detection confidence reduced for likely staff, except on `EXIT`, where it is the staff-vote fraction ([`pipeline/detect.py`](pipeline/detect.py)).
+- **Re-entry detection:** a new track whose centroid is within 0.15 (normalized) of a visitor who exited less than 30 minutes ago reuses that `visitor_id` and emits `REENTRY` ([`pipeline/tracker.py`](pipeline/tracker.py)).
+- **Staff filter:** four heuristics: 3+ zones in 10 minutes, more than 45 minutes on the floor, first seen before 12:30, fast movement. The zone rule alone is decisive; otherwise 3 of 4 must agree ([`pipeline/staff_classifier.py`](pipeline/staff_classifier.py)).
+- **Idempotent ingestion:** up to 500 events per request, de-duplicated by `event_id`. The client sends batches of 100 and retries 429/503 with exponential backoff ([`app/ingestion.py`](app/ingestion.py), [`pipeline/ingest_to_api.py`](pipeline/ingest_to_api.py)).
+- **Analytics API:**
+  - metrics, funnel, heatmap and anomaly endpoints;
+  - a health endpoint with per-store feed status;
+  - a Server-Sent Events stream every 5 s.
+- **Anomaly rules:** billing queue > 5 (WARN) or > 10 (CRITICAL) in the last 10 minutes, conversion drop, dead zone (30 min), stale camera feed (10 min) ([`app/anomalies.py`](app/anomalies.py)).
+- **Operability:**
+  - an `X-Trace-ID` header on every response;
+  - JSON request logs with latency;
+  - a 500 handler that never returns a stack trace;
+  - a Docker healthcheck.
+- **Tests:** 40 pytest tests; 83% line coverage of `app/`.
+
+## Tech stack
+
+| Layer | Tech |
+|---|---|
+| Computer vision | ultralytics YOLOv8n, ByteTrack (`bytetrack.yaml`), OpenCV (headless), NumPy |
+| API | Python 3.11, FastAPI, Pydantic v2, sse-starlette, python-json-logger |
+| Storage | SQLite via aiosqlite |
+| Dashboard | Single HTML file, vanilla JS (`fetch` + `EventSource`), no framework |
+| Infra | Docker (separate API and pipeline images), Docker Compose |
+| Testing | pytest, pytest-cov, FastAPI `TestClient` |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph CV["Offline CV pipeline (per camera)"]
+        V["CCTV clip .mp4<br/>+ optional .time sidecar"] --> D["detect.py<br/>YOLOv8n + ByteTrack, CPU"]
+        D --> T["tracker.py<br/>sessions, zones, Re-ID, staff rules"]
+        T --> E["emit.py<br/>typed events, queue depth"]
+        E --> J[("data/events/*.jsonl")]
+    end
+    J --> I["ingest_to_api.py<br/>batches of 100, retry + backoff"]
+    I -->|"POST /events/ingest"| API["FastAPI app"]
+    API --> DB[("SQLite<br/>events, pos_transactions")]
+    CSV["data/pos_transactions.csv"] -->|"loaded at startup"| DB
+    CSV -.->|"abandon check"| E
+    API -->|"REST + SSE"| UI["dashboard/index.html"]
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│  BRIGADE ROAD STORE — LIVE ANALYTICS                        [LIVE] 🟢  │
-├────────────────────────────────────────────────────────────────────────┤
-│  [ Visitors Today ]  [ Conversion Rate ]  [ Queue Depth ]  [ Abandon ] │
-│        1,234                14.2%              2 / 10          4.5%    │
-├────────────────────────────────────────────────────────────────────────┤
-│  CONVERSION FUNNEL                                                     │
-│  ENTRY        ████████████████████████████████ 1,234                   │
-│  ZONE_VISIT   ██████████████████████          850    [-31.1%]          │
-│  BILLING_ZONE ██████████                      320    [-62.3%]          │
-│  PURCHASE     █████                           175    [-45.3%]          │
-├────────────────────────────────────────────────────────────────────────┤
-│  ZONE HEATMAP (Normalized Scores)                                      │
-│  [ SKIN ]          [ MAKEUP ]       [ BATH & BODY ]   [ PERSONAL CARE ]│
-│  78% (HIGH)        95% (HIGH)       32% (LOW)         45% (HIGH)       │
-├────────────────────────────────────────────────────────────────────────┤
-│  ACTIVE ANOMALIES                                                      │
-│  ⚠️ WARN: Billing queue depth reached 6. Suggest adding floor staff.   │
-│  ℹ️ INFO: No events detected in zone BATH_AND_BODY for over 30 minutes.│
-└────────────────────────────────────────────────────────────────────────┘
-```
 
----
+Each clip is processed by its own tracker. Clips sorted by name map to the five cameras in [`data/store_layout.json`](data/store_layout.json): entry, two floor cameras covering two zones each, and two billing cameras. The API stores raw events only and computes every metric at query time; there is no pre-aggregation. The dashboard treats each SSE message as a refresh signal and re-fetches its four panels. It also polls every 30 s.
 
-## ⚡ Quick Start in 5 Commands
+| Endpoint | Returns | Date used |
+|---|---|---|
+| `POST /events/ingest` | Accepted / rejected counts | — |
+| `GET /stores/{id}/metrics?date=` | Visitors, conversion, dwell per zone, queue depth, abandonment, GMV, transactions | `date` param (default: today), except queue depth: last 5 min of wall clock |
+| `GET /stores/{id}/funnel?date=` | ENTRY → ZONE_VISIT → BILLING_ZONE → PURCHASE with drop-off % | `date` param (default: today) |
+| `GET /stores/{id}/heatmap` | Per-zone visitors, average dwell, 0–100 score, LOW/HIGH confidence (< 20 / ≥ 20 visitors) | Server's current date |
+| `GET /stores/{id}/anomalies` | Active anomalies with severity and suggested action | Wall clock |
+| `GET /stores/{id}/stream` | SSE every 5 s: visitors today, max queue depth | Server's current date (queue depth: all time) |
+| `GET /health` | DB status; per-store `LIVE` / `STALE` / `NO_DATA` | Wall clock |
+| `GET /dashboard`, `/docs` | Dashboard HTML, interactive OpenAPI docs | — |
 
-Start the real-time API, database, and process pre-recorded video feeds in minutes:
+## Getting started
+
+### Run the API on the bundled sample data
 
 ```bash
-# 1. Clone the repository and enter the directory
 git clone https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline.git
 cd Store-Intelligence-Real-time-Retail-Analytics-Pipeline
+# Copy the sample events, unless a database already exists
+[ -f data/store_intelligence.db ] || cp data/store_intelligence_seed.db data/store_intelligence.db
 
-# 2. Place your physical store layout data & POS transactions
-cp /path/to/pos_transactions.csv data/pos_transactions.csv
+# Option A: Docker
+docker compose up -d --build
 
-# 3. Load CCTV mp4 video footage feeds into the pipeline directory
-cp /path/to/videos/*.mp4 data/videos/
-
-# 4. Start the async API and SQLite database containers
-docker compose up -d
-
-# 5. Execute the vision tracking & event ingestion pipeline
-bash pipeline/run.sh
+# Option B: local Python
+python -m venv venv && source venv/bin/activate                 # Windows: venv\Scripts\activate
+pip install -r requirements.api.txt
+uvicorn app.main:app --reload
 ```
 
-> **Data note:** customer and staff identifiers in the bundled POS sample (`data/pos_transactions.csv`) are pseudonymised (`Customer-NNN`, `CUST-NNNN`, `Staff-NN`, `SP-NN`, `EMP-NN`); no code reads those columns.
+Open <http://localhost:8000/dashboard> and <http://localhost:8000/docs>. On Windows, `run_local.bat` or `run_local.ps1` starts uvicorn from `.\venv` and opens the dashboard.
 
-Once the pipeline completes, open your browser to:
-👉 **`http://localhost:8000/dashboard`**
+The copy step matters. `docker-compose.yml` bind-mounts `./data` over the image's data directory, which hides the seed copy baked in by `Dockerfile.api`. Without it, the API starts with an empty events table. To reset to the sample data, stop the API and run `cp data/store_intelligence_seed.db data/store_intelligence.db`. This deletes every event you have ingested.
 
-### 💻 Running Locally (Windows Native Start)
-If you are running locally on Windows and want to launch the FastAPI server and dashboard quickly without Docker (using your active virtual environment), you can use the built-in automated runners:
-*   **Method A (Double-Click)**: Simply double-click the **`run_local.bat`** file in your file explorer.
-*   **Method B (PowerShell)**: Open your terminal in the workspace and execute:
-    ```powershell
-    .\run_local.ps1
-    ```
+### What the sample data shows
 
-Both methods automatically activate the Python virtual environment, boot up the FastAPI Uvicorn server in a separate terminal window, and launch the web dashboard in your default browser.
+The seed DB holds 279 events from 4 cameras between 12:00:00 and 12:02:24 on 2026-04-10. The POS file holds 24 invoices (101 line items) between 12:15:05 and 21:39:55. The values below come from running each endpoint's SQL against the committed seed DB, not from a live server:
 
----
+| Request | Result |
+|---|---|
+| `curl "localhost:8000/stores/ST1008/metrics?date=2026-04-10"` | 11 unique visitors, 7 converted (prototype rule, see below), 24 transactions |
+| `curl "localhost:8000/stores/ST1008/funnel?date=2026-04-10"` | ENTRY 11 → ZONE_VISIT 20 → BILLING_ZONE 7 → PURCHASE 0 |
+| `/heatmap` | Zeros, because it only looks at the server's current date |
+| `/stream` | 0 visitors (current date only), but queue depth 7, because the queue query has no date filter |
 
-## 🏗️ System Architecture
+### Run the CV pipeline on your own footage
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        DATA SOURCES                             │
-│  ┌──────────────────────┐    ┌────────────────────────────────┐ │
-│  │  5 CCTV Video Clips  │    │  pos_transactions.csv (POS)    │ │
-│  │  (.mp4 files)        │    │  ~N transactions, 10-Apr-2026  │ │
-│  └──────────┬───────────┘    └──────────────┬─────────────────┘ │
-└─────────────│───────────────────────────────│───────────────────┘
-              │                               │
-              ▼                               ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    DETECTION PIPELINE                           │
-│  detect.py ──► tracker.py ──► emit.py ──► *.jsonl               │
-│  (YOLOv8n)    (VisitorTracker)  (EventEmitter)                  │
-│  ByteTrack    Re-ID / zones      Schema + POS correlation       │
-│  CPU-only     StaffClassifier                                   │
-└─────────────────────────────────┬───────────────────────────────┘
-                                  │  ingest_to_api.py
-                                  │  (batched POST /events/ingest)
-                                  ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                     FASTAPI APPLICATION                         │
-│  ┌────────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐    │
-│  │ /ingestion │  │ /metrics │  │ /funnel  │  │ /anomalies  │    │
-│  └────────────┘  └──────────┘  └──────────┘  └─────────────┘    │
-│  ┌────────────┐  ┌──────────┐  ┌──────────────────────────┐     │
-│  │ /heatmap   │  │ /health  │  │  /stream (SSE)           │     │
-│  └────────────┘  └──────────┘  └──────────────────────────┘     │
-│                     SQLite (aiosqlite)                          │
-└─────────────────────────────────┬───────────────────────────────┘
-                                  │  SSE / REST
-                                  ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      DASHBOARD                                  │
-│  dashboard/index.html  (Vanilla JS + CSS, no frameworks)        │
-│  ─ Metric cards  ─ Funnel chart  ─ Heatmap  ─ Anomaly list      │
-└─────────────────────────────────────────────────────────────────┘
-```
+No video or model weights are committed. ultralytics fetches `yolov8n.pt` on first use.
 
----
-
-## 🛠️ Key Algorithmic Innovations
-
-To bridge the gap between computer vision bounding boxes and physical business context, we engineered three proprietary stateful heuristics:
-
-### 1. Centroid-Based Trajectory Re-ID
-Standard frame-based tracking frequently double-counts customers who step out of the doorway briefly and return. Our tracker computes real-time Euclidean centroid distances:
-$$d = \sqrt{(cx_{new} - cx_{exited})^2 + (cy_{new} - cy_{exited})^2}$$
-If $d \leq 0.15$ in normalized coordinates and the time gap $\leq 30$ minutes, the system automatically merges the trajectories, preserves the `visitor_id`, and broadcasts a `REENTRY` event.
-
-### 2. 4-Rule Staff Classifier Heuristic
-To prevent store employees from polluting consumer metrics, a stateful majority-vote classifier evaluates tracks against four parameters:
-*   **Zone Frequency**: Moving through $\geq 3$ distinct zones within 10 minutes.
-*   **Duration**: Continuous presence on the floor exceeding 45 minutes.
-*   **Early Entry**: Entering the store layout prior to `12:30` (opening preparation).
-*   **Walking Speed**: Average centroid speed exceeding `0.4` normalized units/second.
-
-### 3. POS-Based Conversion (Prototype Rule)
-POS rows share no identifier with camera tracks, so conversion has to be inferred from timing. The intended design matches each visitor's `BILLING` zone time against POS transaction times within a **5-minute window**. What the code does today:
-*   **`/stores/{id}/metrics`** (`converted_visitors`, `conversion_rate`): every non-staff visitor with a `BILLING` zone event on the requested date is counted as converted, as long as at least one POS transaction exists for that store and date. No per-visitor time matching is done, so this tends to overstate conversion.
-*   **Why**: the sample clips use a default start time of 12:00:00 (the seed DB's events span 12:00:00–12:02:24 on 2026-04-10), while POS order times for that day run from 12:15:05 to 21:39:55. The timestamps don't line up, so a strict 5-minute match finds no conversions.
-*   **`/stores/{id}/funnel`** (`PURCHASE` stage): does apply a 5-minute time-of-day window (a POS `order_time` up to 5 minutes after the visitor's first `BILLING` timestamp). On the bundled seed data it reports 0 purchases while `/metrics` reports 7 converted visitors, for the reason above.
-*   Per-visitor 5-minute matching for `/metrics` is **not implemented**; it needs clip timestamps aligned to real wall-clock time.
-
----
-
-## 📈 Active Operational Anomalies
-
-The analytics backend runs background queries to surface real-time friction points:
-*   `BILLING_QUEUE_SPIKE`: Triggers warnings if queue depth exceeds 5 people, and critical alerts if it exceeds 10.
-*   `CONVERSION_DROP`: Alerts if the daily conversion rate slips below 80% of the historical 7-day average.
-*   `DEAD_ZONE`: Identifies if any zone registers zero shopper activity for over 30 minutes.
-*   `STALE_FEED`: Flags if a security camera feed has failed to ingest telemetry for over 10 minutes.
-
----
-
-## 🚦 Verification & Test Suite
-
-The system includes a rigorous test suite of **40 pytest cases** validating event validation, Re-ID consistency, API endpoints, funnel calculations, and anomaly alerts.
-
-To run tests with code coverage:
 ```bash
-# Run pytest locally inside your virtual environment
-.\venv\Scripts\pytest -v --cov=app --cov-report=term-missing
+pip install -r requirements.pipeline.txt
+mkdir -p data/videos && cp /path/to/clips/*.mp4 data/videos/
+# Optional: data/videos/<clip>.time holding the clip's real start time (ISO 8601);
+# without it every clip is assumed to start at 2026-04-10T12:00:00Z
+bash pipeline/run.sh            # detect → data/events/*.jsonl → POST /events/ingest
+# or, with the API running in Compose: docker compose --profile pipeline up pipeline
 ```
 
-### Coverage Report Breakdown
-```text
-Name               Stmts   Miss  Cover
---------------------------------------
-app\anomalies.py      85      2    98%
-app\database.py       73     45    38% (Idempotent POS csv load)
-app\funnel.py         68     12    82%
-app\health.py         40      3    92%
-app\ingestion.py      38      7    82%
-app\main.py          108     28    74%
-app\metrics.py        71      2    97%
-app\models.py        101      2    98%
---------------------------------------
-TOTAL                584    101    83%
+## Testing
+
+```bash
+pip install -r requirements.api.txt
+pytest tests -q --cov=app       # 40 tests
 ```
 
----
+| Test file | Tests | What it covers |
+|---|---|---|
+| `tests/test_api.py` | 19 | Health feed states, ingestion (dedup, invalid type/UUID, whole-batch rejection, empty batch), heatmap thresholds, queue/abandonment metrics, dashboard, OpenAPI |
+| `tests/test_pipeline.py` | 7 | Entry/exit event schema, re-entry, staff classifier, group entry, queue depth, unique event IDs |
+| `tests/test_metrics.py` | 5 | Empty store, conversion rate, staff exclusion, dwell aggregation, zero purchases |
+| `tests/test_anomalies.py` | 5 | Queue spike WARN/CRITICAL, dead zone, stale feed, clean store |
+| `tests/test_funnel.py` | 4 | Stage order, re-entry not double-counted, drop-off maths, all-staff traffic |
 
-## 📄 License
+Coverage is 83% of `app/` (measured locally; `database.py` 38%, `main.py` 74%). `pipeline/` isn't in the coverage report, and `detect.py` has no tests because it needs video and weights. There is no CI workflow yet, so the tests only run locally.
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+## Project structure
+
+```
+app/            FastAPI service: main (heatmap, SSE, dashboard, middleware), ingestion, metrics,
+                funnel, anomalies, health, models (Pydantic), database (SQLite + POS loader)
+pipeline/       detect.py, tracker.py, staff_classifier.py, emit.py, ingest_to_api.py, run.sh
+dashboard/      index.html (vanilla JS dashboard)
+data/           store_layout.json, pos_transactions.csv, store_intelligence_seed.db
+docs/           DESIGN.md (system design), CHOICES.md (decision records)
+tests/          40 tests
+Dockerfile.api, Dockerfile.pipeline, docker-compose.yml, render.yaml
+```
+
+## Technical implementation
+
+**Conversion without a shared key.** `/funnel` counts a visitor as a purchase if a POS `order_time` falls 0–5 minutes after that visitor's first `BILLING` event ([`app/funnel.py`](app/funnel.py)). The default clip start time (12:00) doesn't line up with real POS times, so this strict match finds no purchases on the sample. `/metrics` therefore uses a prototype rule: if any POS transaction exists that day, every visitor who reached billing counts as converted. That overstates conversion. The `.time` sidecar is the hook for aligning clip time with POS time.
+
+**Re-ID by trajectory.** When a track is lost, its session moves to an "exited" map. A new track first checks exited visitors from the last 30 minutes and takes over the closest one within 0.15 normalized centroid distance. Appearance embeddings (e.g. OSNet) were rejected because the challenge required CPU-only inference ([`docs/DESIGN.md`](docs/DESIGN.md)).
+
+**Queue and abandonment.** Queue depth is the number of tracks currently in the billing zone. Entering an occupied zone emits `BILLING_QUEUE_JOIN`. Leaving after joining, with no POS transaction in the following 5 minutes, emits `BILLING_QUEUE_ABANDON` ([`pipeline/emit.py`](pipeline/emit.py)).
+
+## Design decisions & trade-offs
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| YOLOv8n instead of larger models | CPU-only constraint; footage is processed in batches | Lower recall on occluded people |
+| Trajectory Re-ID instead of appearance embeddings | Runs on CPU; people re-enter through the same doorway | Only works within one camera; false merges when two people exit and enter close together |
+| Offline batch pipeline → REST ingestion | Decouples slow CV from the API; JSONL can be replayed | Not live: metrics update only after a clip is processed |
+| SQLite instead of PostgreSQL | One store, one writer, zero setup; the DB is a file | Single writer; no path to multi-store concurrency without migrating |
+| Compute on read instead of pre-aggregation | Simple; every metric is always consistent with the raw events | Each dashboard refresh runs every query again |
+| SSE instead of WebSockets | One-way updates; the browser `EventSource` reconnects automatically | Server-to-client only |
+| Emit events only on state changes (entry, re-entry, zone change, dwell interval, exit), from detections ≥ 0.4 | A compact event log of transitions, not per-frame detections | Per-frame detections aren't kept, so a consumer can't re-threshold them later |
+
+## Limitations & future work
+
+Known issues in the current code, most visible on the sample data:
+
+- **No cross-camera identity:** `visitor_id` is assigned per camera. In the seed DB, no ID appears on more than one camera. The funnel stages therefore count different people, which is why ZONE_VISIT (20) exceeds ENTRY (11) and the drop-off goes negative.
+- **Conversion:** `/metrics` uses the prototype rule above, and `/funnel` finds 0 purchases on the sample. Per-visitor matching needs clip timestamps aligned with POS time.
+- **POS GMV undercount:** the loader keys rows on `invoice_number` with `INSERT OR IGNORE`, but the CSV is line-item level. Only each invoice's first line is kept, so `total_gmv` is ₹8,508.59 on the sample instead of ₹34,331.71 across all lines. Fix: sum the lines per invoice before inserting.
+- **Date handling:** heatmap and stream use `date.today()`, while metrics and funnel accept `?date=`. The dashboard pins metrics and funnel to `2026-04-10`, so on the sample the heatmap shows zeros.
+- **Wall-clock checks:**
+  - anomalies, health and queue depth compare against the current time, so on historical data every zone reads as dead and every camera as stale;
+  - the stream's `current_queue_depth` is the all-time maximum.
+- **Conversion-drop baseline:** the docstring says "7-day average", but the code compares against all-time POS transactions ÷ all-time visitors. The 7-day figure it computes is never used.
+- **Staff rules:**
+  - each camera covers at most two zones, so the decisive "3+ zones" rule can't fire on a single-camera track;
+  - with the default 12:00 clip start, the "before 12:30" rule fires for everyone.
+- **Track fragmentation:** the sample has 97 `REENTRY` and 108 `EXIT` events against 11 `ENTRY` in 2.4 minutes. This suggests most "exits" are ByteTrack fragments being re-linked, not people leaving.
+- **Code hygiene:**
+  - `get_db()` is iterated with `async for` inside the heatmap and stream handlers;
+  - centroid and date helpers are duplicated;
+  - the 503 handler returns `str(exc)` to clients;
+  - CORS allows `*`.
+- **Not deployed:** `render.yaml` is a Render blueprint only; no deployment is claimed.
+- **Next:**
+  - a GitHub Actions workflow for tests and coverage;
+  - `?date=` on heatmap and stream;
+  - the POS aggregation fix;
+  - aligning clip time and implementing per-visitor matching in `/metrics`;
+  - cross-camera hand-off.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
