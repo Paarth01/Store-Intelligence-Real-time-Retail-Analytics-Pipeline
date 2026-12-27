@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   api:
     build:
@@ -8,6 +6,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
+      # Mounting ./data hides the image's data/ directory. On first start (no store_intelligence.db
+      # in ./data yet), the API copies the sample database from SEED_DB_PATH (set in Dockerfile.api).
       - ./data:/app/data
       - ./tests:/app/tests
     environment:

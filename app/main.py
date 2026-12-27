@@ -16,14 +16,14 @@ from pathlib import Path
 from typing import AsyncGenerator, Optional
 
 import aiosqlite
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pythonjsonlogger import jsonlogger
 from sse_starlette.sse import EventSourceResponse
 
 from app.anomalies import router as anomalies_router
-from app.database import create_tables, get_db, load_pos_data
+from app.database import create_tables, get_db, load_pos_data, seed_database
 from app.funnel import router as funnel_router
 from app.health import router as health_router
 from app.ingestion import router as ingestion_router
@@ -54,6 +54,7 @@ ALL_ZONES = ["SKIN", "MAKEUP", "BATH_AND_BODY", "PERSONAL_CARE", "BILLING", "ENT
 async def lifespan(app: FastAPI):
     """Create DB tables and load POS data on startup."""
     logger.info("Starting up Store Intelligence API…")
+    seed_database()
     await create_tables()
     await load_pos_data()
     logger.info("Startup complete.")
@@ -128,9 +129,9 @@ async def generic_exception_handler(request: Request, exc: Exception):
 async def db_exception_handler(request: Request, exc: aiosqlite.Error):
     """Return 503 when the database is unavailable."""
     logger.error("Database error: %s", exc)
-    return JSONResponse(
+    return JSONResponse(  # the details stay in the log, not in the response
         status_code=503,
-        content={"error": "database_unavailable", "message": str(exc)},
+        content={"error": "database_unavailable", "message": "The database is unavailable."},
     )
 
 
@@ -150,15 +151,18 @@ app.include_router(health_router)
 # ---------------------------------------------------------------------------
 
 @app.get("/stores/{store_id}/heatmap", response_model=HeatmapResponse)
-async def get_heatmap(store_id: str):
+async def get_heatmap(
+    store_id: str,
+    date: Optional[date_type] = Query(default=None, description="YYYY-MM-DD (default: today)"),
+):
     """
-    Return zone-level heatmap data.
+    Return zone-level heatmap data for one date.
 
     Normalizes visit counts and dwell times to a 0-100 score.
     Sets data_confidence to LOW if fewer than 20 sessions for a zone.
     """
+    day = (date or date_type.today()).isoformat()
     async for conn in get_db():
-        today = date_type.today().isoformat()
         zone_data = []
 
         for zone in ALL_ZONES:
@@ -171,7 +175,7 @@ async def get_heatmap(store_id: str):
                    WHERE store_id = ? AND zone_id = ?
                      AND event_type IN ('ZONE_DWELL', 'ZONE_ENTER')
                      AND timestamp LIKE ?""",
-                (store_id, zone, f"{today}%"),
+                (store_id, zone, f"{day}%"),
             )
             row = await cursor.fetchone()
             visit_count = row[0] if row and row[0] else 0
@@ -218,35 +222,40 @@ async def dashboard():
 # SSE streaming endpoint
 # ---------------------------------------------------------------------------
 
-async def _metrics_stream(store_id: str) -> AsyncGenerator[dict, None]:
+async def _metrics_stream(store_id: str, date: Optional[date_type] = None) -> AsyncGenerator[dict, None]:
     """
-    Async generator that yields current metrics as SSE events every 5 seconds.
+    Async generator that yields the date's metrics as SSE events every 5 seconds. Without a date
+    it follows the current day (re-read on each tick, so it moves on at midnight).
     """
     while True:
         try:
             async for conn in get_db():
-                today = date_type.today().isoformat()
+                day = (date or date_type.today()).isoformat()
 
                 # Gather quick stats inline to avoid circular imports
                 cursor = await conn.execute(
                     """SELECT COUNT(DISTINCT visitor_id) FROM events
                        WHERE store_id=? AND is_staff=0 AND event_type='ENTRY'
                          AND timestamp LIKE ?""",
-                    (store_id, f"{today}%"),
+                    (store_id, f"{day}%"),
                 )
                 row = await cursor.fetchone()
                 visitors = row[0] if row else 0
 
+                # the day's latest billing-queue reading by instant, not string order (was the all-time max)
                 cursor2 = await conn.execute(
-                    """SELECT MAX(queue_depth) FROM events
-                       WHERE store_id=? AND zone_id='BILLING' AND queue_depth IS NOT NULL""",
-                    (store_id,),
+                    """SELECT queue_depth FROM events
+                       WHERE store_id=? AND zone_id='BILLING' AND queue_depth IS NOT NULL
+                         AND timestamp LIKE ?
+                       ORDER BY julianday(timestamp) DESC LIMIT 1""",
+                    (store_id, f"{day}%"),
                 )
                 row2 = await cursor2.fetchone()
                 queue = row2[0] if row2 and row2[0] is not None else 0
 
                 payload = json.dumps({
                     "store_id": store_id,
+                    "date": day,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                     "unique_visitors": visitors,
                     "current_queue_depth": queue,
@@ -260,10 +269,13 @@ async def _metrics_stream(store_id: str) -> AsyncGenerator[dict, None]:
 
 
 @app.get("/stores/{store_id}/stream")
-async def stream_metrics(store_id: str):
+async def stream_metrics(
+    store_id: str,
+    date: Optional[date_type] = Query(default=None, description="YYYY-MM-DD (default: today)"),
+):
     """
-    SSE endpoint that emits current metrics every 5 seconds.
+    SSE endpoint that emits the date's metrics every 5 seconds.
 
     Connect from the dashboard to receive live updates.
     """
-    return EventSourceResponse(_metrics_stream(store_id))
+    return EventSourceResponse(_metrics_stream(store_id, date))

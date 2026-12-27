@@ -9,7 +9,7 @@ ENTRY → ZONE_VISIT → BILLING_ZONE → PURCHASE
 
 import logging
 from datetime import date as date_type
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import List, Optional
 
 import aiosqlite
@@ -23,11 +23,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 CONVERSION_WINDOW_MINUTES = 5
-
-
-def _today_str() -> str:
-    """Return today's date as YYYY-MM-DD."""
-    return date_type.today().isoformat()
 
 
 async def _stage_entry(
@@ -147,7 +142,7 @@ def _drop_off(prev: int, curr: int) -> float:
 @router.get("/stores/{store_id}/funnel", response_model=FunnelResponse)
 async def get_funnel(
     store_id: str,
-    date: Optional[str] = Query(default=None, description="YYYY-MM-DD"),
+    date: Optional[date_type] = Query(default=None, description="YYYY-MM-DD (default: today)"),
     conn: aiosqlite.Connection = Depends(get_db),
 ) -> FunnelResponse:
     """
@@ -156,7 +151,7 @@ async def get_funnel(
     Each visitor_id is counted at most once per day (re-entries not double-counted).
     Stages: ENTRY → ZONE_VISIT → BILLING_ZONE → PURCHASE.
     """
-    date_str = date or _today_str()
+    date_str = (date or date_type.today()).isoformat()
 
     entry_count = await _stage_entry(conn, store_id, date_str)
     zone_count = await _stage_zone_visit(conn, store_id, date_str)

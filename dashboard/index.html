@@ -457,7 +457,7 @@ async function refreshAll() {
     const [metrics, funnel, heatmap, anomalies] = await Promise.all([
       fetch(`${API}/stores/${STORE_ID}/metrics?date=${DEFAULT_DATE}`).then(r => r.json()),
       fetch(`${API}/stores/${STORE_ID}/funnel?date=${DEFAULT_DATE}`).then(r => r.json()),
-      fetch(`${API}/stores/${STORE_ID}/heatmap`).then(r => r.json()),
+      fetch(`${API}/stores/${STORE_ID}/heatmap?date=${DEFAULT_DATE}`).then(r => r.json()),
       fetch(`${API}/stores/${STORE_ID}/anomalies`).then(r => r.json()),
     ]);
     renderMetrics(metrics);
@@ -476,7 +476,7 @@ let _reconnectTimer = null;
 function connectSSE() {
   if (_sse) { _sse.close(); }
   clearTimeout(_reconnectTimer);
-  _sse = new EventSource(`${API}/stores/${STORE_ID}/stream`);
+  _sse = new EventSource(`${API}/stores/${STORE_ID}/stream?date=${DEFAULT_DATE}`);
   _sse.onopen = () => { setLive(true); refreshAll(); };
   _sse.onmessage = () => { refreshAll(); };
   _sse.onerror = () => {
