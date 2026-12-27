@@ -5,7 +5,6 @@ Regression tests for the portfolio-audit fixes. Each test names the behaviour th
 import asyncio
 import csv
 import json
-import os
 import sqlite3
 from pathlib import Path
 
@@ -18,7 +17,7 @@ ROOT = Path(__file__).parent.parent
 
 
 def _run(coro):
-    """Run a coroutine on a private loop. _run() would leave no current loop behind, and the
+    """Run a coroutine on a private loop. asyncio.run() would leave no current loop behind, and the
     older tests call asyncio.get_event_loop()."""
     loop = asyncio.new_event_loop()
     try:
@@ -68,6 +67,19 @@ def test_stream_reads_the_requested_date_and_that_days_queue(tmp_path):
     assert payload["current_queue_depth"] == 2   # the day's latest reading; was the all-time max, 50
 
 
+def test_stream_orders_queue_readings_by_instant(tmp_path):
+    from datetime import date
+    client = _fresh_client(str(tmp_path / "test.db"))
+    _ingest(client, [
+        _ev("ZONE_DWELL", visitor_id="V1", zone_id="BILLING", queue_depth=3, timestamp=f"{BASE_DATE}T10:00:00Z"),
+        _ev("ZONE_DWELL", visitor_id="V1", zone_id="BILLING", queue_depth=7, timestamp=f"{BASE_DATE}T10:00:00.500Z"),
+        _ev("ZONE_DWELL", visitor_id="V2", zone_id="BILLING", queue_depth=9,
+            timestamp=f"{BASE_DATE}T15:00:00+05:30"),  # 09:30Z
+    ])
+    payload = _first_stream_event(STORE_ID, date.fromisoformat(BASE_DATE))
+    assert payload["current_queue_depth"] == 7  # string order picked 9: '15:00+05:30' sorts last
+
+
 def _status(client, url, timeout=10):
     """The status of a GET that must answer at once. On a thread, so an endless SSE response (what
     /stream did with a bad date) fails the test instead of hanging it."""
@@ -91,7 +103,7 @@ def test_a_malformed_date_is_rejected(tmp_path, path):
 
 def _write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["invoice_number", "order_date", "order_time", "store_id", "total_amount"])
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
 
@@ -103,12 +115,16 @@ LINES = [
 ]
 
 
-def _load(tmp_path, monkeypatch, existing=()):
+def _load(tmp_path, monkeypatch, existing=(), lines=LINES):
+    """Load a POS CSV (rows, or raw bytes) into a fresh DB holding `existing`; return {id: total}."""
     import app.database as db
     csv_path = tmp_path / "pos.csv"
-    _write_csv(csv_path, LINES)
+    if isinstance(lines, bytes):
+        csv_path.write_bytes(lines)
+    else:
+        _write_csv(csv_path, lines)
     monkeypatch.setattr(db, "POS_CSV_PATH", csv_path)
-    os.environ["DATABASE_URL"] = f"sqlite:///{tmp_path / 'test.db'}"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
     _run(db.create_tables())
     with sqlite3.connect(tmp_path / "test.db") as c:
         c.executemany("INSERT INTO pos_transactions VALUES (?, ?, ?, ?, ?, ?)", existing)
@@ -125,6 +141,30 @@ def test_pos_totals_stored_by_the_old_loader_are_repaired(tmp_path, monkeypatch)
     old = [("INV1", STORE_ID, "12:15:05", "10-04-2026", 100.10, "INV1"),       # first line only
            ("MANUAL", STORE_ID, "09:00:00", "10-04-2026", 999.0, "MANUAL")]    # not from the CSV
     assert _load(tmp_path, monkeypatch, old) == {"INV1": 150.35, "MANUAL": 999.0}
+
+
+def test_repair_skips_rows_whose_store_or_date_changed(tmp_path, monkeypatch):
+    old = [("INV1", STORE_ID, "12:15:05", "09-04-2026", 100.10, "INV1"),   # the CSV now says 10-04
+           ("INV2", STORE_ID, "13:00:00", "10-04-2026", None, "INV2")]
+    # INV1 got the CSV's 150.35 although that total belongs to another day; a NULL was never repaired
+    assert _load(tmp_path, monkeypatch, old) == {"INV1": 100.10, "INV2": 20.0}
+
+
+def test_an_unreadable_pos_csv_does_not_stop_startup(tmp_path, monkeypatch):
+    old = [("INV1", STORE_ID, "12:15:05", "10-04-2026", 150.35, "INV1")]
+    cp1252 = b"invoice_number,store_id,total_amount\nINV1,ST1008,Cr\xe8me 100\n"  # e.g. saved from Excel
+    assert _load(tmp_path, monkeypatch, old, cp1252) == {"INV1": 150.35}  # raised UnicodeDecodeError
+
+
+def test_a_repeated_schema_a_row_is_a_duplicate(tmp_path, monkeypatch):
+    row = {"transaction_id": "T1", "store_id": STORE_ID, "timestamp": f"{BASE_DATE}T12:00:00Z",
+           "basket_value_inr": "250"}
+    assert _load(tmp_path, monkeypatch, lines=[row, row]) == {"T1": 250.0}  # was summed to 500
+
+
+def test_an_unreadable_amount_does_not_null_the_invoice(tmp_path, monkeypatch):
+    lines = [{**LINES[0], "total_amount": amount} for amount in ("100", "nan", "abc")]
+    assert _load(tmp_path, monkeypatch, lines=lines) == {"INV1": 100.0}  # 'nan' made the total NULL
 
 
 def test_metrics_report_the_full_gmv(tmp_path, monkeypatch):
@@ -167,6 +207,31 @@ def test_no_seeding_unless_asked(tmp_path, monkeypatch):
     monkeypatch.setenv("SEED_DB_PATH", str(tmp_path / "missing.db"))
     seed_database()  # a missing seed file is logged, not fatal
     assert not target.exists()
+
+
+def test_a_failed_seed_copy_leaves_no_partial_database(tmp_path, monkeypatch):
+    import app.database as db
+    seed, target = tmp_path / "seed.db", tmp_path / "data" / "store.db"
+    seed.write_bytes(b"seed")
+    monkeypatch.setenv("SEED_DB_PATH", str(seed))
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{target}")
+
+    def dies_mid_copy(src, dst):
+        Path(dst).write_bytes(b"se")
+        raise OSError("No space left on device")
+    monkeypatch.setattr(db.shutil, "copyfile", dies_mid_copy)
+    with pytest.raises(OSError):
+        db.seed_database()
+    assert list(target.parent.iterdir()) == []  # the partial file was kept, and every later start failed on it
+
+
+def test_database_url_forms(monkeypatch):
+    from app.database import _db_path
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./data/x.db")
+    assert _db_path() == "./data/x.db"  # was 'sqlite+aio./data/x.db', which seeding then created
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user@host/db")
+    with pytest.raises(ValueError):
+        _db_path()
 
 
 # ── errors ──────────────────────────────────────────────────────────────────

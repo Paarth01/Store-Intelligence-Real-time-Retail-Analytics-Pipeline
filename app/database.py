@@ -6,8 +6,10 @@ Manages SQLite connection, table creation, and POS data loading via aiosqlite.
 
 import csv
 import logging
+import math
 import os
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import AsyncGenerator
@@ -22,7 +24,12 @@ POS_CSV_PATH = Path("data/pos_transactions.csv")
 def _db_path() -> str:
     """Return the filesystem path to the SQLite database file (read from env each call)."""
     url = os.getenv("DATABASE_URL", "sqlite:///./data/store_intelligence.db")
-    return url.replace("sqlite:///", "")
+    for prefix in ("sqlite:///", "sqlite+aiosqlite:///"):
+        if url.startswith(prefix):
+            return url[len(prefix):]
+    if "://" in url:
+        raise ValueError(f"DATABASE_URL must be a sqlite:/// URL or a file path, not {url!r}")
+    return url
 
 
 async def get_db() -> AsyncGenerator[aiosqlite.Connection, None]:
@@ -102,7 +109,15 @@ def seed_database() -> None:
         logger.warning("SEED_DB_PATH %s not found; starting with an empty database.", seed)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(seed, target)
+    # Copy to a temp file and rename, so a crash mid-copy never leaves a partial database that
+    # later starts would take for a real one.
+    fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".seeding")
+    os.close(fd)
+    try:
+        shutil.copyfile(seed, tmp)
+        os.replace(tmp, target)  # ponytail: one uvicorn worker; os.link if several workers seed at once
+    finally:
+        Path(tmp).unlink(missing_ok=True)
     logger.info("Seeded %s from %s.", target, seed)
 
 
@@ -113,20 +128,23 @@ def _read_pos_invoices() -> list[tuple]:
     basket value is the sum of its lines' total_amount.
     """
     invoices: dict[str, list] = {}
+    bad_amounts = conflicts = 0
     with open(POS_CSV_PATH, newline="", encoding="utf-8-sig") as f:
-        for record in csv.DictReader(f):
-            # Schema A (challenge): transaction_id, timestamp, basket_value_inr -- one row per transaction
-            # Schema B (Purplle):   invoice_number, order_date, order_time, total_amount -- one row per line
+        reader = csv.DictReader(f)
+        # Schema A (challenge): transaction_id, timestamp, basket_value_inr -- one row per transaction
+        # Schema B (Purplle):   invoice_number, order_date, order_time, total_amount -- one row per line
+        per_line = "transaction_id" not in (reader.fieldnames or [])
+        for record in reader:
             transaction_id = (record.get("transaction_id") or record.get("invoice_number") or "").strip()
             if not transaction_id:
                 continue
             try:
                 amount = float(record.get("basket_value_inr") or record.get("total_amount") or 0)
             except (ValueError, TypeError):
+                amount = math.nan
+            if not math.isfinite(amount):
+                bad_amounts += 1
                 amount = 0.0
-            if transaction_id in invoices:
-                invoices[transaction_id][4] += amount
-                continue
 
             raw_ts = (record.get("timestamp") or "").strip()
             if raw_ts:  # Schema A: "2026-03-03T14:38:12Z"
@@ -138,8 +156,20 @@ def _read_pos_invoices() -> list[tuple]:
             else:  # Schema B: separate fields
                 order_time = (record.get("order_time") or "").strip()
                 order_date = (record.get("order_date") or "").strip()
-            invoices[transaction_id] = [transaction_id, (record.get("store_id") or "").strip(),
-                                        order_time, order_date, amount, transaction_id]
+            store_id = (record.get("store_id") or "").strip()
+
+            row = invoices.get(transaction_id)
+            if row is None:
+                invoices[transaction_id] = [transaction_id, store_id, order_time, order_date, amount, transaction_id]
+            elif per_line:  # another line of the same invoice
+                row[4] += amount
+                conflicts += (row[1], row[3]) != (store_id, order_date)
+            # Schema A: a repeated transaction_id is a duplicate row; the first is kept.
+    if bad_amounts:
+        logger.warning("%d POS CSV lines have an unreadable amount; counted as 0.", bad_amounts)
+    if conflicts:
+        logger.warning("%d POS CSV lines disagree with their invoice's store or date; "
+                       "counted under the invoice's first line.", conflicts)
     return [(*row[:4], round(row[4], 2), row[5]) for row in invoices.values()]
 
 
@@ -148,14 +178,15 @@ async def load_pos_data() -> None:
     Load POS transactions from the CSV, one row per invoice (its lines summed).
 
     An empty table is filled. A table that already has data is left alone except for rows from
-    this CSV whose basket value differs: an earlier loader kept only each invoice's first line, so
-    those totals are repaired in place. Rows from other sources are never touched.
+    this CSV (same id, store and date) whose basket value differs: an earlier loader kept only each
+    invoice's first line, so those totals are repaired in place. Other rows are never touched.
+    A CSV that is missing or can't be read is logged and skipped, so it never stops startup.
     """
-    if not POS_CSV_PATH.exists():
-        logger.warning("POS CSV not found at %s; skipping load.", POS_CSV_PATH)
+    try:
+        invoices = _read_pos_invoices()
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        logger.warning("Could not read the POS CSV at %s (%s); skipping load.", POS_CSV_PATH, exc)
         return
-
-    invoices = _read_pos_invoices()
     async with aiosqlite.connect(_db_path()) as conn:
         cursor = await conn.execute("SELECT COUNT(*) FROM pos_transactions")
         if (await cursor.fetchone())[0] == 0:
@@ -169,8 +200,9 @@ async def load_pos_data() -> None:
         else:
             cursor = await conn.executemany(
                 """UPDATE pos_transactions SET basket_value_inr = ?
-                   WHERE transaction_id = ? AND ABS(basket_value_inr - ?) > 0.005""",
-                [(row[4], row[0], row[4]) for row in invoices],
+                   WHERE transaction_id = ? AND store_id = ? AND order_date = ?
+                     AND (basket_value_inr IS NULL OR ABS(basket_value_inr - ?) > 0.005)""",
+                [(row[4], row[0], row[1], row[3], row[4]) for row in invoices],
             )
             if cursor.rowcount:
                 logger.info("Repaired the basket value of %d POS transactions.", cursor.rowcount)

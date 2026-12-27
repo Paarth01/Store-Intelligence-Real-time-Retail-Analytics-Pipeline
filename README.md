@@ -37,7 +37,7 @@ The system has two decoupled halves. An **offline CV pipeline** runs person dete
   - JSON request logs with latency;
   - a 500 handler that never returns a stack trace;
   - a Docker healthcheck.
-- **Tests:** 53 pytest tests; 91% line coverage of `app/`. CI runs them on Python 3.11 and 3.12, then starts the API under Docker Compose and checks the sample day.
+- **Tests:** 60 pytest tests; 93% line coverage of `app/`. CI runs them on Python 3.11 and 3.12, then starts the API under Docker Compose and checks the sample day.
 
 ## Tech stack
 
@@ -101,7 +101,7 @@ uvicorn app.main:app --reload
 
 Open <http://localhost:8000/dashboard> and <http://localhost:8000/docs>. On Windows, `run_local.bat` or `run_local.ps1` starts uvicorn from `.\venv` and opens the dashboard.
 
-**Seeding.** Compose bind-mounts `./data` over the image's `data/` directory, and Render mounts a disk there. So the image keeps the sample database in `/app/seed` and sets `SEED_DB_PATH`. On startup, if no database exists at `DATABASE_URL` yet, the API copies the sample there; an existing database is never touched. Locally, either copy it as above or set `SEED_DB_PATH=data/store_intelligence_seed.db`. To reset to the sample data, stop the API and delete `data/store_intelligence.db`. This deletes every event you have ingested.
+**Seeding.** Compose bind-mounts `./data` over the image's `data/` directory, and Render mounts a disk there. So the image keeps the sample database in `/app/seed` and sets `SEED_DB_PATH`. On startup, if no database exists at `DATABASE_URL` yet, the API copies the sample there. An existing database is never replaced; startup only corrects POS totals that an older loader stored from each invoice's first line. Set `SEED_DB_PATH=` (empty) to start with an empty database instead. Locally, either copy the seed as above or set `SEED_DB_PATH=data/store_intelligence_seed.db`. To reset to the sample data, stop the API, delete `data/store_intelligence.db`, and start it again with `SEED_DB_PATH` set (the Docker image sets it). This deletes every event you have ingested. If an earlier version started under Compose without the copy step, its `data/store_intelligence.db` is empty, so delete it once.
 
 ### What the sample data shows
 
@@ -131,7 +131,7 @@ bash pipeline/run.sh            # detect → data/events/*.jsonl → POST /event
 
 ```bash
 pip install -r requirements.api.txt
-pytest tests -q --cov=app       # 53 tests
+pytest tests -q --cov=app       # 60 tests
 ```
 
 | Test file | Tests | What it covers |
@@ -141,9 +141,9 @@ pytest tests -q --cov=app       # 53 tests
 | `tests/test_metrics.py` | 5 | Empty store, conversion rate, staff exclusion, dwell aggregation, zero purchases |
 | `tests/test_anomalies.py` | 5 | Queue spike WARN/CRITICAL, dead zone, stale feed, clean store |
 | `tests/test_funnel.py` | 4 | Stage order, re-entry not double-counted, drop-off maths, all-staff traffic |
-| `tests/test_audit_fixes.py` | 13 | `?date=` on heatmap and stream (and the day's queue depth), malformed dates rejected with 422, POS lines summed per invoice and old totals repaired, the committed seed DB's totals, first-start seeding, no database details in 503 responses |
+| `tests/test_audit_fixes.py` | 20 | `?date=` on heatmap and stream (and the day's latest queue reading), malformed dates rejected with 422, POS lines summed per invoice and old totals repaired, an unreadable CSV or amount, the committed seed DB's totals, first-start seeding (never a partial copy), `DATABASE_URL` forms, no database details in 503 responses |
 
-Coverage is 91% of `app/` (`database.py` 87%, `main.py` 87%). `pipeline/` isn't in the coverage report, and `detect.py` has no tests because it needs video and weights. GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the tests on Python 3.11 and 3.12 for every pull request and push to `main`. It then starts the API with `docker compose up` on a fresh `./data` and checks the sample day's visitors, GMV and heatmap.
+Coverage is 93% of `app/` (`database.py` 95%, `main.py` 87%). `pipeline/` isn't in the coverage report, and `detect.py` has no tests because it needs video and weights. GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the tests on Python 3.11 and 3.12 for every pull request and push to `main`. It then starts the API with `docker compose up` on a fresh `./data` and checks the sample day's visitors, GMV and heatmap.
 
 ## Project structure
 
@@ -154,7 +154,7 @@ pipeline/       detect.py, tracker.py, staff_classifier.py, emit.py, ingest_to_a
 dashboard/      index.html (vanilla JS dashboard)
 data/           store_layout.json, pos_transactions.csv, store_intelligence_seed.db
 docs/           DESIGN.md (system design), CHOICES.md (decision records)
-tests/          53 tests
+tests/          60 tests
 Dockerfile.api, Dockerfile.pipeline, docker-compose.yml, render.yaml
 ```
 
@@ -189,6 +189,9 @@ Known issues in the current code, most visible on the sample data:
 - **Staff rules:**
   - each camera covers at most two zones, so the decisive "3+ zones" rule can't fire on a single-camera track;
   - with the default 12:00 clip start, the "before 12:30" rule fires for everyone.
+- **Day boundaries:** `?date=` matches the date as written in each event's timestamp, so a client that sends non-UTC offsets can have events counted on its local day. The pipeline sends UTC (`Z`) only.
+- **POS returns:** return invoices count as transactions; the sample CSV has none.
+- **Stream errors:** if the database is unavailable, `/stream` logs and retries every 5 s without telling the client, so the dashboard still shows Live.
 - **Track fragmentation:** the sample has 97 `REENTRY` and 108 `EXIT` events against 11 `ENTRY` in 2.4 minutes. This suggests most "exits" are ByteTrack fragments being re-linked, not people leaving.
 - **Code hygiene:**
   - `get_db()` is iterated with `async for` inside the heatmap and stream handlers;

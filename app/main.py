@@ -242,12 +242,12 @@ async def _metrics_stream(store_id: str, date: Optional[date_type] = None) -> As
                 row = await cursor.fetchone()
                 visitors = row[0] if row else 0
 
-                # the latest billing-queue reading of that day (was the all-time maximum)
+                # the day's latest billing-queue reading by instant, not string order (was the all-time max)
                 cursor2 = await conn.execute(
                     """SELECT queue_depth FROM events
                        WHERE store_id=? AND zone_id='BILLING' AND queue_depth IS NOT NULL
                          AND timestamp LIKE ?
-                       ORDER BY timestamp DESC LIMIT 1""",
+                       ORDER BY julianday(timestamp) DESC LIMIT 1""",
                     (store_id, f"{day}%"),
                 )
                 row2 = await cursor2.fetchone()
