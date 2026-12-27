@@ -26,11 +26,6 @@ BILLING_ZONE = "BILLING"
 CONVERSION_WINDOW_MINUTES = 5
 
 
-def _today_str() -> str:
-    """Return today's date as YYYY-MM-DD."""
-    return date_type.today().isoformat()
-
-
 async def _unique_visitors(
     conn: aiosqlite.Connection, store_id: str, date_str: str
 ) -> int:
@@ -188,7 +183,7 @@ async def _pos_totals(
 @router.get("/stores/{store_id}/metrics", response_model=MetricsResponse)
 async def get_metrics(
     store_id: str,
-    date: Optional[str] = Query(default=None, description="YYYY-MM-DD"),
+    date: Optional[date_type] = Query(default=None, description="YYYY-MM-DD (default: today)"),
     conn: aiosqlite.Connection = Depends(get_db),
 ) -> MetricsResponse:
     """
@@ -197,7 +192,7 @@ async def get_metrics(
     Includes visitor counts, conversion rate, dwell times, queue depth,
     abandonment rate, and GMV from POS data.
     """
-    date_str = date or _today_str()
+    date_str = (date or date_type.today()).isoformat()
 
     visitors = await _unique_visitors(conn, store_id, date_str)
     converted = await _converted_visitors(conn, store_id, date_str)

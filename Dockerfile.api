@@ -10,11 +10,12 @@ COPY dashboard/ ./dashboard/
 COPY data/store_layout.json ./data/store_layout.json
 COPY data/pos_transactions.csv ./data/pos_transactions.csv
 
-RUN mkdir -p data
+# The sample database lives outside data/: Compose and Render mount a volume over data/, which
+# would hide it. On first start (no database yet), the app copies it into place (seed_database()).
+COPY data/store_intelligence_seed.db ./seed/store_intelligence_seed.db
+ENV SEED_DB_PATH=/app/seed/store_intelligence_seed.db
 
-# Copy seed DB if it exists in build context
-RUN --mount=type=bind,source=data,target=/tmp/data \
-    cp /tmp/data/store_intelligence_seed.db ./data/store_intelligence.db 2>/dev/null || echo "No seed DB"
+RUN mkdir -p data
 
 EXPOSE 8000
 
