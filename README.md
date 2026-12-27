@@ -6,6 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-SSE-0ea5e9)
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-ByteTrack-0ea5e9)
 ![SQLite](https://img.shields.io/badge/SQLite-aiosqlite-0ea5e9)
+[![CI](https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline/actions/workflows/ci.yml)
 
 Built for the Purplle Tech Challenge 2026 under a 48-hour deadline ([`docs/CHOICES.md`](docs/CHOICES.md)). The bundled store layout and POS sample describe one beauty-retail store, `ST1008`.
 
@@ -36,7 +37,7 @@ The system has two decoupled halves. An **offline CV pipeline** runs person dete
   - JSON request logs with latency;
   - a 500 handler that never returns a stack trace;
   - a Docker healthcheck.
-- **Tests:** 40 pytest tests; 83% line coverage of `app/`.
+- **Tests:** 53 pytest tests; 91% line coverage of `app/`. CI runs them on Python 3.11 and 3.12, then starts the API under Docker Compose and checks the sample day.
 
 ## Tech stack
 
@@ -74,9 +75,9 @@ Each clip is processed by its own tracker. Clips sorted by name map to the five 
 | `POST /events/ingest` | Accepted / rejected counts | — |
 | `GET /stores/{id}/metrics?date=` | Visitors, conversion, dwell per zone, queue depth, abandonment, GMV, transactions | `date` param (default: today), except queue depth: last 5 min of wall clock |
 | `GET /stores/{id}/funnel?date=` | ENTRY → ZONE_VISIT → BILLING_ZONE → PURCHASE with drop-off % | `date` param (default: today) |
-| `GET /stores/{id}/heatmap` | Per-zone visitors, average dwell, 0–100 score, LOW/HIGH confidence (< 20 / ≥ 20 visitors) | Server's current date |
+| `GET /stores/{id}/heatmap?date=` | Per-zone visitors, average dwell, 0–100 score, LOW/HIGH confidence (< 20 / ≥ 20 visitors) | `date` param (default: today) |
 | `GET /stores/{id}/anomalies` | Active anomalies with severity and suggested action | Wall clock |
-| `GET /stores/{id}/stream` | SSE every 5 s: visitors today, max queue depth | Server's current date (queue depth: all time) |
+| `GET /stores/{id}/stream?date=` | SSE every 5 s: the day's visitors and its latest billing-queue depth | `date` param (default: today, followed past midnight) |
 | `GET /health` | DB status; per-store `LIVE` / `STALE` / `NO_DATA` | Wall clock |
 | `GET /dashboard`, `/docs` | Dashboard HTML, interactive OpenAPI docs | — |
 
@@ -87,21 +88,20 @@ Each clip is processed by its own tracker. Clips sorted by name map to the five 
 ```bash
 git clone https://github.com/Paarth01/Store-Intelligence-Real-time-Retail-Analytics-Pipeline.git
 cd Store-Intelligence-Real-time-Retail-Analytics-Pipeline
-# Copy the sample events, unless a database already exists
-[ -f data/store_intelligence.db ] || cp data/store_intelligence_seed.db data/store_intelligence.db
 
-# Option A: Docker
+# Option A: Docker (the first start copies the sample database into ./data)
 docker compose up -d --build
 
 # Option B: local Python
 python -m venv venv && source venv/bin/activate                 # Windows: venv\Scripts\activate
 pip install -r requirements.api.txt
+[ -f data/store_intelligence.db ] || cp data/store_intelligence_seed.db data/store_intelligence.db
 uvicorn app.main:app --reload
 ```
 
 Open <http://localhost:8000/dashboard> and <http://localhost:8000/docs>. On Windows, `run_local.bat` or `run_local.ps1` starts uvicorn from `.\venv` and opens the dashboard.
 
-The copy step matters. `docker-compose.yml` bind-mounts `./data` over the image's data directory, which hides the seed copy baked in by `Dockerfile.api`. Without it, the API starts with an empty events table. To reset to the sample data, stop the API and run `cp data/store_intelligence_seed.db data/store_intelligence.db`. This deletes every event you have ingested.
+**Seeding.** Compose bind-mounts `./data` over the image's `data/` directory, and Render mounts a disk there. So the image keeps the sample database in `/app/seed` and sets `SEED_DB_PATH`. On startup, if no database exists at `DATABASE_URL` yet, the API copies the sample there; an existing database is never touched. Locally, either copy it as above or set `SEED_DB_PATH=data/store_intelligence_seed.db`. To reset to the sample data, stop the API and delete `data/store_intelligence.db`. This deletes every event you have ingested.
 
 ### What the sample data shows
 
@@ -109,10 +109,10 @@ The seed DB holds 279 events from 4 cameras between 12:00:00 and 12:02:24 on 202
 
 | Request | Result |
 |---|---|
-| `curl "localhost:8000/stores/ST1008/metrics?date=2026-04-10"` | 11 unique visitors, 7 converted (prototype rule, see below), 24 transactions |
+| `curl "localhost:8000/stores/ST1008/metrics?date=2026-04-10"` | 11 unique visitors, 7 converted (prototype rule, see below), 24 transactions, ₹34,331.71 GMV |
 | `curl "localhost:8000/stores/ST1008/funnel?date=2026-04-10"` | ENTRY 11 → ZONE_VISIT 20 → BILLING_ZONE 7 → PURCHASE 0 |
-| `/heatmap` | Zeros, because it only looks at the server's current date |
-| `/stream` | 0 visitors (current date only), but queue depth 7, because the queue query has no date filter |
+| `curl "localhost:8000/stores/ST1008/heatmap?date=2026-04-10"` | Visitors per zone: SKIN 3, MAKEUP 7, BATH_AND_BODY 3, PERSONAL_CARE 7, BILLING 4 (all LOW confidence, under 20) |
+| `curl -N "localhost:8000/stores/ST1008/stream?date=2026-04-10"` | 11 visitors and queue depth 7 (the day's last billing reading), every 5 s |
 
 ### Run the CV pipeline on your own footage
 
@@ -131,7 +131,7 @@ bash pipeline/run.sh            # detect → data/events/*.jsonl → POST /event
 
 ```bash
 pip install -r requirements.api.txt
-pytest tests -q --cov=app       # 40 tests
+pytest tests -q --cov=app       # 53 tests
 ```
 
 | Test file | Tests | What it covers |
@@ -141,8 +141,9 @@ pytest tests -q --cov=app       # 40 tests
 | `tests/test_metrics.py` | 5 | Empty store, conversion rate, staff exclusion, dwell aggregation, zero purchases |
 | `tests/test_anomalies.py` | 5 | Queue spike WARN/CRITICAL, dead zone, stale feed, clean store |
 | `tests/test_funnel.py` | 4 | Stage order, re-entry not double-counted, drop-off maths, all-staff traffic |
+| `tests/test_audit_fixes.py` | 13 | `?date=` on heatmap and stream (and the day's queue depth), malformed dates rejected with 422, POS lines summed per invoice and old totals repaired, the committed seed DB's totals, first-start seeding, no database details in 503 responses |
 
-Coverage is 83% of `app/` (measured locally; `database.py` 38%, `main.py` 74%). `pipeline/` isn't in the coverage report, and `detect.py` has no tests because it needs video and weights. There is no CI workflow yet, so the tests only run locally.
+Coverage is 91% of `app/` (`database.py` 87%, `main.py` 87%). `pipeline/` isn't in the coverage report, and `detect.py` has no tests because it needs video and weights. GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) runs the tests on Python 3.11 and 3.12 for every pull request and push to `main`. It then starts the API with `docker compose up` on a fresh `./data` and checks the sample day's visitors, GMV and heatmap.
 
 ## Project structure
 
@@ -153,7 +154,7 @@ pipeline/       detect.py, tracker.py, staff_classifier.py, emit.py, ingest_to_a
 dashboard/      index.html (vanilla JS dashboard)
 data/           store_layout.json, pos_transactions.csv, store_intelligence_seed.db
 docs/           DESIGN.md (system design), CHOICES.md (decision records)
-tests/          40 tests
+tests/          53 tests
 Dockerfile.api, Dockerfile.pipeline, docker-compose.yml, render.yaml
 ```
 
@@ -183,11 +184,7 @@ Known issues in the current code, most visible on the sample data:
 
 - **No cross-camera identity:** `visitor_id` is assigned per camera. In the seed DB, no ID appears on more than one camera. The funnel stages therefore count different people, which is why ZONE_VISIT (20) exceeds ENTRY (11) and the drop-off goes negative.
 - **Conversion:** `/metrics` uses the prototype rule above, and `/funnel` finds 0 purchases on the sample. Per-visitor matching needs clip timestamps aligned with POS time.
-- **POS GMV undercount:** the loader keys rows on `invoice_number` with `INSERT OR IGNORE`, but the CSV is line-item level. Only each invoice's first line is kept, so `total_gmv` is ₹8,508.59 on the sample instead of ₹34,331.71 across all lines. Fix: sum the lines per invoice before inserting.
-- **Date handling:** heatmap and stream use `date.today()`, while metrics and funnel accept `?date=`. The dashboard pins metrics and funnel to `2026-04-10`, so on the sample the heatmap shows zeros.
-- **Wall-clock checks:**
-  - anomalies, health and queue depth compare against the current time, so on historical data every zone reads as dead and every camera as stale;
-  - the stream's `current_queue_depth` is the all-time maximum.
+- **Wall-clock checks:** anomalies, health and the metrics' queue depth compare against the current time, so on historical data every zone reads as dead and every camera as stale.
 - **Conversion-drop baseline:** the docstring says "7-day average", but the code compares against all-time POS transactions ÷ all-time visitors. The 7-day figure it computes is never used.
 - **Staff rules:**
   - each camera covers at most two zones, so the decisive "3+ zones" rule can't fire on a single-camera track;
@@ -195,14 +192,10 @@ Known issues in the current code, most visible on the sample data:
 - **Track fragmentation:** the sample has 97 `REENTRY` and 108 `EXIT` events against 11 `ENTRY` in 2.4 minutes. This suggests most "exits" are ByteTrack fragments being re-linked, not people leaving.
 - **Code hygiene:**
   - `get_db()` is iterated with `async for` inside the heatmap and stream handlers;
-  - centroid and date helpers are duplicated;
-  - the 503 handler returns `str(exc)` to clients;
+  - the centroid helpers are duplicated;
   - CORS allows `*`.
 - **Not deployed:** `render.yaml` is a Render blueprint only; no deployment is claimed.
 - **Next:**
-  - a GitHub Actions workflow for tests and coverage;
-  - `?date=` on heatmap and stream;
-  - the POS aggregation fix;
   - aligning clip time and implementing per-visitor matching in `/metrics`;
   - cross-camera hand-off.
 
