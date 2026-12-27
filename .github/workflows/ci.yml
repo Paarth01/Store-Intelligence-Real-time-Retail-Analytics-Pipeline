@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.api.txt
+      - run: pip install -r requirements.api.txt
+      - run: pytest tests -v --cov=app --cov-report=term-missing
+
+  compose:
+    # The API under Docker Compose, as the README runs it: ./data is bind-mounted with no database
+    # yet, so the first start must seed it and serve the sample day.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build api
+      - name: Wait until healthy
+        run: |
+          for i in $(seq 1 60); do curl -sf localhost:8000/health > /dev/null && exit 0; sleep 2; done
+          docker compose logs api; exit 1
+      - name: The sample day is served
+        run: |
+          curl -sf "localhost:8000/stores/ST1008/metrics?date=2026-04-10" | tee metrics.json
+          curl -sf "localhost:8000/stores/ST1008/heatmap?date=2026-04-10" | tee heatmap.json
+          python3 - <<'PY'
+          import json
+          m = json.load(open("metrics.json"))
+          h = json.load(open("heatmap.json"))
+          assert m["unique_visitors"] == 11, m
+          assert abs(m["total_gmv"] - 34331.71) < 0.01 and m["transactions"] == 24, m
+          assert sum(z["visit_count"] for z in h["zones"]) > 0, h
+          print("ok")
+          PY
+      - if: always()
+        run: docker compose down -v
